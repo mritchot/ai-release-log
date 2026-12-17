@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atom, rss } from '../src/feeds.ts';
-import { applyFilters, countOptions, parseFilters, resolve, toQuery, without } from '../src/filter.ts';
+import { atom, feedItems, rss } from '../src/feeds.ts';
+import { applyFilters, countOptions, parseFilters, resolve, toQuery, unknownFilter, without } from '../src/filter.ts';
 import { LABS, LAB_BY_ID, SOURCES } from '../src/labs.ts';
-import { renderChangelog, renderFeeds, renderLabs } from '../src/render.ts';
+import { MAX_SHOW, renderChangelog, renderContact, renderFeeds, renderLabs } from '../src/render.ts';
 
 const NOW = Date.UTC(2026, 11, 17) / 1000;
 let n = 0;
 const entry = (over = {}) => ({
   id: `e${(n += 1)}`, lab: 'openai', source: 'openai-news', url: 'https://openai.com/index/x', title: `Title ${n}`, summary: '',
-  published: NOW - n * 3600, hasTime: true, type: 'product', stage: null, weights: null, ...over,
+  published: NOW - n * 3600, hasTime: true, type: 'product', stage: null, weights: null, seen: NOW, ...over,
 });
 const filters = (q = '') => parseFilters(new URLSearchParams(q));
 
@@ -80,7 +80,8 @@ test('uploaded weights settle the announcement and do not repeat it', () => {
 test('feeds and pages escape what a source sends', () => {
   const bad = entry({ title: '<script>alert(1)</script> & "co"', summary: 'a ]]> b\u0007 <b>', url: 'https://openai.com/?a=1&b="2' });
   const f = filters('q=%3Cb%3E%22');
-  for (const xml of [rss([bad], f, 'https://x.test'), atom([bad], f, 'https://x.test')]) {
+  const view = { entries: [bad], filters: f, origin: 'https://x.test', checked: NOW };
+  for (const xml of [rss(view), atom(view)]) {
     assert.ok(!/<script|\u0007|<b>/.test(xml));
     assert.ok(!/&(?!(?:amp|lt|gt|quot|#39);)/.test(xml));
   }
@@ -89,5 +90,80 @@ test('feeds and pages escape what a source sends', () => {
   assert.match(html, /\/feed\.xml\?q=%3Cb%3E%22/);
   // every lab renders, the ones without a country or a source included
   assert.match(renderLabs(new Map(), new Map()), /AI9Stars/);
-  assert.match(renderFeeds('https://x.test'), /x\.test\/atom\.xml/);
+  assert.match(renderFeeds(), /\/atom\.xml\?lab=deepseek/);
+  assert.match(renderContact(), /mailto:/);
+});
+
+test('a merged announcement keeps the feed id it was first sent with', () => {
+  const line = entry({ id: 'line', source: 'openai-api', type: 'model', title: 'Released GPT-8 Sol, a new model', published: NOW - 900, seen: NOW - 800 });
+  const post = entry({ id: 'post', type: 'model', title: 'Introducing GPT-8 Sol', published: NOW - 600, seen: NOW - 100 });
+  const guid = (list) => /<guid[^>]*>([^<]*)/.exec(rss({ entries: resolve(list), filters: filters(), origin: 'https://x.test', checked: NOW }))[1];
+  assert.equal(guid([line]), 'line');
+  assert.equal(guid([post, line]), 'line');
+  assert.equal(resolve([post, line])[0].title, 'Introducing GPT-8 Sol');
+});
+
+test('a feed holds 14 days, at least 60 items, and what was found late', () => {
+  const daily = Array.from({ length: 100 }, (_, i) => entry({ id: `d${i}`, published: NOW - i * 86400, seen: NOW - i * 86400 }));
+  assert.equal(feedItems(daily, NOW).length, 60);
+  const busy = Array.from({ length: 200 }, (_, i) => entry({ id: `h${i}`, published: NOW - i * 3600, seen: NOW - i * 3600 }));
+  assert.equal(feedItems(busy, NOW).length, 200);
+  daily[70] = { ...daily[70], published: NOW - 20 * 86400, seen: NOW - 3600 };
+  assert.ok(feedItems(daily, NOW).some((e) => e.id === 'd70'));
+  assert.match(atom({ entries: [], filters: filters(), origin: 'https://x.test', checked: NOW }), /<updated>2026-12-17/);
+});
+
+test('feeds refuse a facet with no known value', () => {
+  const wrong = (q) => unknownFilter(new URLSearchParams(q));
+  assert.equal(wrong('lab=xai'), 'lab');
+  assert.equal(wrong('lab=OpenAI&country=cn'), null);
+  assert.equal(wrong('lab=openai,xai'), null);
+  assert.equal(wrong('weights='), null);
+  assert.deepEqual(filters('lab=OpenAI').lab, ['openai']);
+});
+
+test('a model release whose source does not say has its own choice', () => {
+  const list = [entry({ id: 'm', type: 'model' }), entry({ id: 'o', type: 'model', weights: 'open' }), entry({ id: 'p' })];
+  assert.deepEqual(applyFilters(list, filters('weights=none'), NOW).map((e) => e.id), ['m']);
+  assert.equal(countOptions(list, filters(), NOW).weights.get('none'), 1);
+});
+
+test('an upload matches a post that is filed as product news', () => {
+  const hub = (title) => entry({ lab: 'mistral', source: 'mistral-hub-mistralai', type: 'model', weights: 'open', title: `${title} weights on Hugging Face`, published: NOW - 3600 });
+  const post = (title) => entry({ lab: 'mistral', source: 'mistral-news', title, published: NOW });
+  for (const [a, b] of [['Introducing Timestral', 'Timestral 209M'], ['Introducing Shieldstral.', 'Shieldstral 1.0 3B'], ['Introducing Mistral Large 4', 'Mistral Large 4 1T A52B']]) {
+    const r = resolve([{ ...post(a), ...(a.includes('Large') ? { type: 'model' } : {}) }, hub(b)]);
+    assert.deepEqual(r.map((e) => [e.title, e.type, e.weights]), [[a, 'model', 'open']]);
+  }
+});
+
+test('search: former names, quotation marks, half a character at the cut', () => {
+  const list = [entry({ id: 'g', lab: 'zai', title: 'GLM-9' }), entry({ id: 'c', title: 'Claude Code in the code editor' })];
+  assert.deepEqual(applyFilters(list, filters('q=zhipu'), NOW).map((e) => e.id), ['g']);
+  assert.deepEqual(applyFilters(list, filters('q=%22claude+code%22'), NOW).map((e) => e.id), ['c']);
+  const f = filters(`q=${'a'.repeat(79)}%F0%9F%98%80`);
+  assert.ok(atom({ entries: [], filters: f, origin: 'https://x.test', checked: NOW }).isWellFormed());
+});
+
+test('the last page says what is left instead of offering more', () => {
+  const list = Array.from({ length: MAX_SHOW + 5 }, () => entry());
+  const html = renderChangelog({ filters: filters(), matches: list, counts: countOptions(list, filters(), NOW), show: MAX_SHOW, checked: NOW });
+  assert.match(html, /5 older announcements are not shown/);
+  assert.doesNotMatch(html, /show=/);
+});
+
+test('the post stays, not the release note about one part of it', () => {
+  const post = entry({ id: 'post', type: 'model', title: 'Introducing GPT-8.2 Astra and Sol', summary: 'Short.', published: NOW });
+  const note = entry({ id: 'note', source: 'openai-chatgpt', type: 'model', title: 'GPT-8.2 Astra and Sol in ChatGPT Work and Codex', summary: 'A much longer text about where to find it.', published: NOW - 60 });
+  assert.deepEqual(resolve([post, note]).map((e) => e.id), ['post']);
+  const google = { lab: 'google', type: 'model', published: NOW - 7 * 86400 };
+  assert.equal(resolve([entry({ ...google, source: 'google-models', title: 'Introducing Gemini 8 Live', published: NOW }), entry({ ...google, source: 'google-api', title: 'Gemini 8 Live (gemini-8-live)' })]).length, 1);
+  const upload = entry({ lab: 'meta', source: 'meta-hub-meta-models', type: 'model', weights: 'open', title: 'Muse Spark Open 816B A42B weights on Hugging Face', published: NOW - 30 * 86400 });
+  assert.equal(resolve([entry({ lab: 'meta', source: 'meta-research', type: 'model', title: 'Introducing Muse Spark Open, The Most Capable US Open-Weight Model', published: NOW }), upload]).length, 1);
+});
+
+test('an upload with a date in its name matches the update that gives the same date', () => {
+  const at = (id, title, published, over = {}) => entry({ id, lab: 'deepseek', source: 'deepseek-updates', type: 'model', weights: 'open', title, published, ...over });
+  const upload = at('u', 'DeepSeek V9 Flash 1214 weights on Hugging Face', NOW - 2 * 86400, { source: 'deepseek-hub-deepseek-ai' });
+  assert.deepEqual(resolve([at('p', 'DeepSeek-V9-Flash-1214 Update', NOW), upload]).map((e) => e.id), ['p']);
 });

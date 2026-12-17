@@ -1,15 +1,15 @@
 import { classify } from './classify.ts';
 import type { Env } from './env.ts';
 import { SOURCES } from './labs.ts';
-import { parseDescription } from './parse.ts';
+import { familyOf, parseDescription, parsePublished } from './parse.ts';
 import type { Entry, RawItem, Source, SourceState } from './types.ts';
-import { hash } from './util.ts';
+import { cut, hash } from './util.ts';
 
 /** Sent with every request, so a lab can see what reads its site. */
 const USER_AGENT = 'ai-labs-changelog/0.1 (feed collector)';
 const TIMEOUT_MS = 15_000;
 /** Largest response read, in bytes. */
-const MAX_BYTES = 6_000_000;
+const MAX_BYTES = 4_000_000;
 /** Announcements older than this are left out of the first collection. */
 export const BACKFILL_DAYS = 180;
 /** Pages read for a missing summary, per source and run. */
@@ -31,6 +31,12 @@ export function canonical(url: string): string {
 /** The address, or the source's own key when several items share one. */
 export const identity = (item: RawItem, source: Pick<Source, 'id'>): string => (item.key ? `${source.id}|${item.key}` : canonical(item.url));
 
+/** Whether an address is on one of the source's hosts, or below one. */
+function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
+  const { hostname } = new URL(url);
+  return source.hosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+}
+
 /** Applies the source's own rules and the checks every source shares. */
 export function accept(items: readonly RawItem[], source: Source, now: number): RawItem[] {
   const seen = new Set<string>();
@@ -42,7 +48,7 @@ export function accept(items: readonly RawItem[], source: Source, now: number): 
       return false;
     }
     if (u.protocol !== 'https:') return false;
-    if (!source.hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`))) return false;
+    if (!onHost(u.href, source)) return false;
     // a future date is a typo or a placeholder; a day of slack covers zones
     if (item.published > now + 86400 || item.published < now - BACKFILL_DAYS * 86400) return false;
     if (source.keep && !source.keep(item)) return false;
@@ -53,22 +59,71 @@ export function accept(items: readonly RawItem[], source: Source, now: number): 
   });
 }
 
-/** `known` is true when the source has been collected before, so an item that
- *  is new to the database has just appeared. */
-export function toEntry(item: RawItem, source: Source, now: number, known = false): Entry {
-  const appeared = known && source.dateFirstSeen === true && item.published > now - 60 * 86400;
+/** `lastOk` is the source's last good check. An item that is new to the
+ *  database since then has just appeared, whatever date its source gives. */
+export function toEntry(raw: RawItem, source: Source, now: number, lastOk: number | null = null): Entry {
+  const item = { ...raw, title: cut(raw.title, 300) };
+  // a day-only date can be ahead of UTC; never show a time to come
+  let published = Math.min(item.published, now);
+  if (lastOk !== null && source.dateFirstSeen && item.published > now - 60 * 86400) {
+    // after an outage the item appeared at some point since the last check
+    published = now - lastOk < 2 * 3600 ? now : Math.max(published, lastOk);
+  }
   return {
     id: `${source.lab}-${hash(identity(item, source))}`,
     lab: source.lab,
     source: source.id,
     url: item.url,
-    title: item.title.slice(0, 300),
+    title: item.title,
     summary: item.summary,
-    // a day-only date can be ahead of UTC; never show a time to come
-    published: appeared ? now : Math.min(item.published, now),
+    published,
     hasTime: item.hasTime,
+    seen: now,
     ...classify(item, source),
   };
+}
+
+/** A model list shows only the newest uploads. When the first upload of a
+ *  release leaves it, or a release gains another format, the rest looks like a
+ *  new release. This leaves those out. */
+export function newUploads(entries: readonly Entry[], items: readonly RawItem[], stored: readonly { id: string; title: string }[], lastOk: number): Entry[] {
+  const known = new Set(stored.map((r) => r.id));
+  const label = (title: string): string => title.replace(/ weights on Hugging Face$/, '').toLowerCase();
+  const family = (title: string): string => familyOf(label(title).replace(/ /g, '-'));
+  const labels = new Set(stored.map((r) => label(r.title)));
+  const families = new Set(stored.map((r) => family(r.title)));
+  return entries.filter((e, i) => {
+    if (known.has(e.id)) return true;
+    const uploaded = items[i]?.published ?? 0;
+    return !labels.has(label(e.title)) && !(uploaded <= lastOk && families.has(family(e.title)));
+  });
+}
+
+const words = (title: string): Set<string> => new Set(title.toLowerCase().split(/[^\p{L}\p{N}.]+/u).filter(Boolean));
+
+/** Changelogs without an address for each entry are told apart by date and
+ *  title. When a lab rewords a title, this finds the stored row: gone from the
+ *  same day of the same source, with at least half of its words in common.
+ *  The entries come back with the stored ids. */
+export function reworded(entries: readonly Entry[], stored: readonly { id: string; title: string; published: number }[]): Entry[] {
+  const current = new Set(entries.map((e) => e.id));
+  const known = new Set(stored.map((r) => r.id));
+  const gone = stored.filter((r) => !current.has(r.id));
+  return entries.map((e) => {
+    if (known.has(e.id)) return e;
+    const a = words(e.title);
+    let best = -1;
+    let score = 0.5;
+    gone.forEach((r, i) => {
+      if (r.published !== e.published) return;
+      const b = words(r.title);
+      const shared = [...a].filter((w) => b.has(w)).length;
+      const s = shared / (a.size + b.size - shared);
+      if (s >= score) [best, score] = [i, s];
+    });
+    const [row] = best < 0 ? [] : gone.splice(best, 1);
+    return row ? { ...e, id: row.id } : e;
+  });
 }
 
 async function read(res: Response): Promise<string> {
@@ -89,14 +144,21 @@ async function read(res: Response): Promise<string> {
   }
 }
 
-const get = (url: string, headers: Record<string, string> = {}): Promise<Response> =>
-  fetch(url, { headers: { 'user-agent': USER_AGENT, accept: '*/*', ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+/** Reads an address of the source. A redirect to another site is refused. */
+async function get(url: string, source: Source, headers: Record<string, string> = {}): Promise<Response> {
+  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT, accept: '*/*', ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.url && new URL(res.url).hostname !== new URL(url).hostname && !onHost(res.url, source)) {
+    await res.body?.cancel();
+    throw new Error(`redirected to ${new URL(res.url).hostname}`);
+  }
+  return res;
+}
 
 async function collectSource(env: Env, source: Source, prev: SourceState | undefined, now: number): Promise<number> {
   const conditional: Record<string, string> = {};
   if (prev?.ok && prev.etag) conditional['if-none-match'] = prev.etag;
   if (prev?.ok && prev.lastModified) conditional['if-modified-since'] = prev.lastModified;
-  const res = await get(source.url, conditional);
+  const res = await get(source.url, source, conditional);
   if (res.status === 304) {
     await env.DB.prepare('UPDATE source_state SET checked = ?1, ok = 1, last_ok = ?1, error = NULL WHERE source = ?2').bind(now, source.id).run();
     return 0;
@@ -105,15 +167,28 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   let body = await read(res);
   if (source.follow) {
     const next = source.follow(body);
-    if (!next || !source.hosts.some((h) => new URL(next).hostname.endsWith(h))) throw new Error('the page no longer points to its list');
-    const list = await get(next);
+    if (!next || !onHost(next, source)) throw new Error('the page no longer points to its list');
+    const list = await get(next, source);
     if (!list.ok) throw new Error(`HTTP ${list.status} for the list`);
     body = await read(list);
   }
   const parsed = source.parse(body, source);
   // a page that parses to nothing has changed its markup: report it
   if (parsed.length === 0) throw new Error('no announcements found in the response');
-  const entries = accept(parsed, source, now).map((i) => toEntry(i, source, now, prev?.lastOk != null));
+  const items = accept(parsed, source, now);
+  const lastOk = prev?.lastOk ?? null;
+  const inTime = (i: RawItem): boolean => i.published <= now + 86400 && i.published >= now - BACKFILL_DAYS * 86400;
+  // a list that had announcements and now has none that pass has changed
+  if (items.length === 0 && (prev?.items ?? 0) > 0 && !source.dateFirstSeen && parsed.some(inTime)) throw new Error('no announcement passed the checks');
+  let entries = items.map((i) => toEntry(i, source, now, lastOk));
+  if (lastOk !== null && items.some((i) => i.key)) {
+    const { results } = await env.DB.prepare('SELECT id, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; title: string; published: number }>();
+    entries = source.dateFirstSeen ? newUploads(entries, items, results, lastOk) : reworded(entries, results);
+  }
+
+  // an address that two sources share belongs to the one listed first
+  const order = SOURCES.filter((s) => s.lab === source.lab).map((s) => s.id);
+  const below = JSON.stringify(order.slice(order.indexOf(source.id)));
 
   // a later edit to a title or summary updates the row; the date stays, so an
   // announcement never jumps back to the top
@@ -121,41 +196,56 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
     `INSERT INTO entries (id, lab, source, url, title, summary, published, has_time, type, stage, weights, first_seen, enriched)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
      ON CONFLICT (id) DO UPDATE SET
-       title = excluded.title,
+       source = excluded.source, title = excluded.title,
        summary = CASE WHEN excluded.summary = '' THEN summary ELSE excluded.summary END,
        type = excluded.type, stage = excluded.stage, weights = excluded.weights
-     WHERE source = excluded.source AND (title <> excluded.title OR type <> excluded.type OR stage IS NOT excluded.stage
+     WHERE source IN (SELECT value FROM json_each(?14)) AND (source <> excluded.source OR title <> excluded.title OR type <> excluded.type OR stage IS NOT excluded.stage
        OR weights IS NOT excluded.weights OR (excluded.summary <> '' AND summary <> excluded.summary))`,
   );
   const rows = entries.map((e) =>
-    insert.bind(e.id, e.lab, e.source, e.url, e.title, e.summary, e.published, e.hasTime ? 1 : 0, e.type, e.stage, e.weights, now, source.describe ? 0 : 1),
+    insert.bind(e.id, e.lab, e.source, e.url, e.title, e.summary, e.published, e.hasTime ? 1 : 0, e.type, e.stage, e.weights, now, source.describe ? 0 : 1, below),
   );
   for (let i = 0; i < rows.length; i += 50) await env.DB.batch(rows.slice(i, i + 50));
   await env.DB.prepare(
     `INSERT INTO source_state (source, checked, ok, last_ok, error, items, etag, last_modified) VALUES (?1, ?2, 1, ?2, NULL, ?3, ?4, ?5)
      ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 1, last_ok = ?2, error = NULL, items = ?3, etag = ?4, last_modified = ?5`,
   )
-    .bind(source.id, now, entries.length, res.headers.get('etag'), res.headers.get('last-modified'))
+    // an item dated ahead is read again tomorrow, so no 304 until then
+    .bind(source.id, now, items.length, ...(parsed.some((i) => i.published > now + 86400) ? [null, null] : [res.headers.get('etag'), res.headers.get('last-modified')]))
     .run();
   return entries.length;
 }
 
-/** Reads the newest pages that still lack a summary, once each. */
-async function describeNew(env: Env, source: Source): Promise<void> {
+/** Tries at one page before it is left as it is. */
+const DESCRIBE_TRIES = 3;
+
+/** Reads the newest pages that still lack a summary, or a date of their own.
+ *  `enriched` is 1 when done, and counts down from 0 while tries fail. */
+async function describeNew(env: Env, source: Source, now: number): Promise<void> {
   const { results } = await env.DB.prepare(
-    "SELECT id, url FROM entries WHERE source = ?1 AND enriched = 0 AND summary = '' ORDER BY published DESC LIMIT ?2",
+    `SELECT id, url FROM entries WHERE source = ?1 AND enriched BETWEEN ?3 AND 0 ${source.pageDate ? '' : "AND summary = '' "}ORDER BY published DESC LIMIT ?2`,
   )
-    .bind(source.id, DESCRIBE_LIMIT)
+    .bind(source.id, DESCRIBE_LIMIT, 1 - DESCRIBE_TRIES)
     .all<{ id: string; url: string }>();
   for (const { id, url } of results) {
-    let summary = '';
+    let html: string | null = null;
     try {
-      const res = await get(url);
-      if (res.ok) summary = parseDescription(await read(res));
+      const res = await get(url, source);
+      if (res.ok) html = await read(res);
     } catch {
-      // the announcement stands without a summary
+      // tried again on the next run
     }
-    await env.DB.prepare('UPDATE entries SET summary = ?1, enriched = 1 WHERE id = ?2').bind(summary, id).run();
+    if (html === null) {
+      await env.DB.prepare('UPDATE entries SET enriched = enriched - 1 WHERE id = ?1').bind(id).run();
+      continue;
+    }
+    const date = source.pageDate ? parsePublished(html) : null;
+    const good = date && date.published <= now && date.published > now - BACKFILL_DAYS * 86400 ? date : null;
+    await env.DB.prepare(
+      "UPDATE entries SET summary = CASE WHEN summary = '' THEN ?1 ELSE summary END, published = ifnull(?3, published), has_time = ifnull(?4, has_time), enriched = 1 WHERE id = ?2",
+    )
+      .bind(parseDescription(html), id, good?.published ?? null, good ? Number(good.hasTime) : null)
+      .run();
   }
 }
 
@@ -178,25 +268,35 @@ export async function loadStates(db: D1Database): Promise<Map<string, SourceStat
   );
 }
 
-/** One failing source never stops the others. */
+/** One failing source never stops the others. The source that has waited
+ *  longest goes first and is marked before it is read, so if a run is cut
+ *  short, the next one begins with the sources it did not reach. */
 export async function collectAll(env: Env, now: number): Promise<void> {
   const states = await loadStates(env.DB);
-  const queue = [...SOURCES];
+  const queue = [...SOURCES].sort((a, b) => (states.get(a.id)?.checked ?? 0) - (states.get(b.id)?.checked ?? 0));
+  const note = async (source: string, error: string | null): Promise<void> => {
+    try {
+      await env.DB.prepare(
+        `INSERT INTO source_state (source, checked, ok, error) VALUES (?1, ?2, 0, ?3)
+         ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = CASE WHEN ?3 IS NULL THEN ok ELSE 0 END, error = ifnull(?3, error)`,
+      )
+        .bind(source, now, error)
+        .run();
+    } catch (err) {
+      console.warn(JSON.stringify({ source, note: err instanceof Error ? err.message : String(err) }));
+    }
+  };
   const worker = async (): Promise<void> => {
     for (let s = queue.shift(); s; s = queue.shift()) {
+      await note(s.id, null);
       try {
         const n = await collectSource(env, s, states.get(s.id), now);
-        if (s.describe) await describeNew(env, s);
+        if (s.describe) await describeNew(env, s, now);
         console.log(JSON.stringify({ source: s.id, ok: true, items: n }));
       } catch (err) {
         const message = (err instanceof Error ? err.message : String(err)).slice(0, 300);
         console.warn(JSON.stringify({ source: s.id, ok: false, error: message }));
-        await env.DB.prepare(
-          `INSERT INTO source_state (source, checked, ok, error) VALUES (?1, ?2, 0, ?3)
-           ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 0, error = ?3`,
-        )
-          .bind(s.id, now, message)
-          .run();
+        await note(s.id, message);
       }
     }
   };

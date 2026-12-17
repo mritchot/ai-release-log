@@ -35,3 +35,25 @@ test('announcements that name no model have no weights', () => {
   assert.equal(of('openai-news', 'How we measure alignment', '', ['safety and alignment']), 'safety - -');
   assert.equal(of('anthropic-changelog', 'Claude Duet is out of research preview', '', ['claude duet']), 'product ga -');
 });
+
+test('two models in one title, a general availability line, a retired model', () => {
+  assert.equal(of('anthropic-changelog', 'Claude Fable 5.1 and Claude Mythos 5.1', '', ['claude platform']), 'model - closed');
+  assert.equal(of('google-api', 'Gemini 4 Neon (gemini-4-neon) generally available (GA)'), 'model ga closed');
+  assert.equal(of('alibaba-models', 'qwen4-max-preview retired').split(' ').slice(0, 2).join(' '), 'api retired');
+  assert.notEqual(of('mistral-news', 'Modernizing complex legacy code with AI agents.').split(' ')[1], 'retired');
+});
+
+test('labels that the first review found wrong', () => {
+  const cases = [
+    ['openai-news', 'Introducing GPT-6.3 Astra', '', 'model - closed'],
+    ['openai-news', 'Introducing GPT-6.1 Sol', 'Our new model. It supports Multi-agent in beta.', 'model - closed'],
+    ['openai-chatgpt', 'Composer predictions for ChatGPT Pro', 'Composer predictions are now out of beta.', 'product ga -'],
+    ['openai-chatgpt', 'Connect your lab results and find healthcare appointments in ChatGPT', '', 'product - -'],
+    ['anthropic-news', 'Anthropic launches roadshow for proposed initial public offering', '', 'company - -'],
+    ['anthropic-changelog', 'Claude Mythos 5 is now available in Claude Security', '', 'product ga closed'],
+    ['alibaba-qwen', 'Qwen-Image-3.0: Rich Content, Authentic Details, Deep Knowledge', '', 'model - closed'],
+    ['alibaba-qwen', 'Qwen-Image-2.1: Compact, Efficient, and Unified Image Creation', '', 'model - open'],
+    ['alibaba-qwen', 'Qwen3.8-Max: A New Bar for Coding and Cowork', '', 'model - open'],
+  ];
+  for (const [source, title, summary, expected] of cases) assert.equal(of(source, title, summary), expected, title);
+});

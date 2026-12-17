@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accept, canonical, toEntry } from '../src/collect.ts';
+import { accept, canonical, reworded, toEntry } from '../src/collect.ts';
 import { datedBlocks, deepseekUpdates, firstSentence, googleChangelog, grokNotes, mintlifyUpdates, openaiChangelog, openaiHelp } from '../src/sources.ts';
 
 const NOW = Date.UTC(2026, 11, 17) / 1000;
@@ -27,9 +27,11 @@ test('accept: other hosts, other schemes, future and old items go', () => {
 
 test('an upload that appears after the first collection is dated when seen', () => {
   const hub = { ...source, dateFirstSeen: true };
-  assert.equal(toEntry(raw(), hub, NOW, false).published, NOW - 86400);
-  assert.equal(toEntry(raw(), hub, NOW, true).published, NOW);
-  assert.equal(toEntry(raw(), source, NOW, true).published, NOW - 86400);
+  assert.equal(toEntry(raw(), hub, NOW).published, NOW - 86400);
+  assert.equal(toEntry(raw(), hub, NOW, NOW - 900).published, NOW);
+  assert.equal(toEntry(raw(), source, NOW, NOW - 900).published, NOW - 86400);
+  // the check failed for a week: the upload is not dated to the recovery
+  assert.equal(toEntry(raw({ published: NOW - 5 * 86400 }), hub, NOW, NOW - 7 * 86400).published, NOW - 5 * 86400);
 });
 
 test('OpenAI API changelog: the first sentence is the title', () => {
@@ -59,4 +61,14 @@ test('Grok release notes: the year comes from the headings', () => {
   const items = grokNotes(html, { url: 'https://docs.grok.com/developers/release-notes' });
   assert.equal(new Date(items[1].published * 1000).toISOString().slice(0, 10), '2025-12-09');
   assert.deepEqual([items[0].summary, items[0].url], ['Text', 'https://docs.grok.com/developers/release-notes#a']);
+});
+
+test('a reworded changelog line keeps its stored id', () => {
+  const e = (id, title, published = NOW) => ({ id, title, published });
+  const stored = [e('a', 'Added video input to the Responses API'), e('b', 'New billing page')];
+  const ids = (list) => reworded(list, stored).map((x) => x.id);
+  assert.deepEqual(ids([e('n', 'Added video and audio input to the Responses API'), e('b', 'New billing page')]), ['a', 'b']);
+  assert.deepEqual(ids([e('n', 'A different announcement'), e('b', 'New billing page')]), ['n', 'b']);
+  assert.deepEqual(ids([e('n', 'Added video and audio input to the Responses API', NOW - 86400)]), ['n']);
+  assert.deepEqual(ids([e('a', 'Added video input to the Responses API'), e('n', 'Added video and audio input to the Responses API')]), ['a', 'n']);
 });

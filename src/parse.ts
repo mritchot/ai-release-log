@@ -14,7 +14,7 @@ export function absolute(href: string, base: string): string | null {
 
 /** Text of the first <name> child, CDATA unwrapped, or ''. */
 function tag(xml: string, name: string): string {
-  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
+  const m = new RegExp(`<${name}(?:\\s[^<>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
   if (!m) return '';
   const inner = m[1] ?? '';
   const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(inner);
@@ -25,16 +25,18 @@ function tag(xml: string, name: string): string {
 /** RSS 2.0 and Atom. */
 export function parseFeed(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: RawItem[] = [];
-  for (const m of body.matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)) {
+  // nothing after the last closing tag can be an item
+  const end = Math.max(body.lastIndexOf('</item>'), body.lastIndexOf('</entry>')) + 8;
+  for (const m of body.slice(0, end).matchAll(/<(item|entry)(?:\s[^<>]*)?>([\s\S]*?)<\/\1>/gi)) {
     const xml = m[2] ?? '';
-    const atomLinks = [...xml.matchAll(/<link\b([^>]*?)\/?>/gi)].map((l) => l[1] ?? '');
+    const atomLinks = [...xml.matchAll(/<link\b([^<>]*?)\/?>/gi)].map((l) => l[1] ?? '');
     const alt = atomLinks.find((a) => /rel=["']alternate["']/i.test(a)) ?? atomLinks.find((a) => /href=/i.test(a) && !/rel=/i.test(a));
     const href = /href=["']([^"']+)["']/i.exec(alt ?? '')?.[1] ?? (tag(xml, 'link').trim() || tag(xml, 'guid').trim());
     const url = absolute(href, source.url);
     const date = parseDate(tag(xml, 'pubDate') || tag(xml, 'published') || tag(xml, 'dc:date') || tag(xml, 'updated'));
     const title = plain(tag(xml, 'title'));
     if (!url || !date || !title) continue;
-    const tags = [...xml.matchAll(/<category\b([^>]*?)(?:\/>|>([\s\S]*?)<\/category>)/gi)]
+    const tags = [...xml.matchAll(/<category\b([^<>]*?)(?:\/>|>([\s\S]*?)<\/category>)/gi)]
       .map((c) => plain((c[2] ?? '').replace(/<!\[CDATA\[|\]\]>/g, '') || (/term=["']([^"']+)["']/i.exec(c[1] ?? '')?.[1] ?? '')).toLowerCase())
       .filter(Boolean);
     const summary = plain(tag(xml, 'description') || tag(xml, 'summary') || tag(xml, 'content:encoded') || tag(xml, 'content'));
@@ -47,7 +49,7 @@ export function parseFeed(body: string, source: Pick<Source, 'url'>): RawItem[] 
 export function parseDescription(html: string): string {
   const head = html.slice(0, 400_000);
   for (const name of ['og:description', 'description', 'twitter:description']) {
-    for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
+    for (const m of head.matchAll(/<meta\b[^<>]*>/gi)) {
       const t = m[0];
       if (!new RegExp(`(?:name|property)=["']${name}["']`, 'i').test(t)) continue;
       const content = /content="([^"]*)"/i.exec(t)?.[1] ?? /content='([^']*)'/i.exec(t)?.[1];
@@ -55,6 +57,12 @@ export function parseDescription(html: string): string {
     }
   }
   return '';
+}
+
+/** The publication date a page states about itself. */
+export function parsePublished(html: string): { published: number; hasTime: boolean } | null {
+  const raw = /"datePublished":\s*"([^"]+)"/.exec(html)?.[1] ?? /(?:article:published_time|name="published_time)" content="([^"]+)"/.exec(html)?.[1];
+  return raw ? parseDate(raw) : null;
 }
 
 /** The data a Next.js page streams into itself, as one string. */
@@ -160,7 +168,7 @@ interface HubModel {
  *  the same model, not a release of its own. */
 const VARIANT =
   /[-_.](?:fp8|fp16|bf16|fp4|nf4|int4|int8|w4a16|w8a8|[qt]?\d{1,2}bit|\d{1,2}bit|gguf|gptq|awq|mlx|onnx|nvfp4|mxfp4|mxfp8|autoround|executorch|pte|rl|mopd|exl2|base|instruct|it|chat|thinking|dspark|dflash|eagle3?|draft|assistant|hf|pytorch|qat|q4_0|unquantized)(?=$|[-_.])/gi;
-const SIZE = /[-_.](?:e?\d+(?:\.\d+)?[bm]|a\d+(?:\.\d+)?b)(?=$|[-_.])/gi;
+const SIZE = /[-_.](?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?=$|[-_.])/gi;
 
 /** The name shared by the variants of one release. */
 export function familyOf(name: string): string {
@@ -222,10 +230,12 @@ export function parseHub(body: string): RawItem[] {
   }
   return groups.map((g) => {
     const license = g.license && !['other', 'unknown'].includes(g.license) ? `${licenseName(g.license)} license` : 'Custom license';
+    const main = [...g.names].sort((a, b) => a.length - b.length)[0] ?? '';
     const others = g.names.length - 1;
-    const also = others > 0 ? ` ${others + 1} versions uploaded, including ${g.names[1]}.` : '';
+    const also = others > 0 ? ` ${others + 1} versions uploaded, including ${g.names.filter((n) => n !== main).sort((a, b) => a.length - b.length)[0]}.` : '';
     return {
-      url: g.url,
+      // the plainest name is the main repository
+      url: g.url.replace(/[^/]+$/, main),
       title: `${g.label} weights on Hugging Face`,
       summary: `${g.task} with downloadable weights. ${license}.${also}`,
       published: g.first,

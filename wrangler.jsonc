@@ -22,5 +22,7 @@
     }
   ],
   // Every 15 minutes: check each lab's official sources for new announcements.
+  // Needs Workers Paid: a run makes more requests than the Free plan allows.
+  "limits": { "cpu_ms": 30000 },
   "triggers": { "crons": ["*/15 * * * *"] }
 }

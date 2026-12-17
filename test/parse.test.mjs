@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { familyOf, flight, parseDescription, parseFeed, parseHub, parsePattern } from '../src/parse.ts';
+import { familyOf, flight, parseDescription, parseFeed, parseHub, parsePattern, parsePublished } from '../src/parse.ts';
+import { firstListing } from '../src/sources.ts';
 import { clip, escXml, parseDate, plain } from '../src/util.ts';
 
 const day = (s) => Date.parse(`${s}T00:00:00Z`) / 1000;
@@ -88,4 +89,37 @@ test('Hugging Face: variants of a release become one entry', () => {
   assert.equal(items[0].url, 'https://huggingface.co/Org/New-8B');
   assert.match(items[0].summary, /Apache 2\.0 license\. 4 versions/);
   assert.match(items[1].summary, /Custom license/);
+});
+
+test('text: hyphens, marks inside a word, comments', () => {
+  assert.equal(plain('GPT\u20116.3 Astra'), 'GPT-6.3 Astra');
+  assert.equal(plain('grok-image-2.<wbr class="x"/>0 and l<!-- -->ocked <b>ch</b>ats'), 'grok-image-2.0 and locked chats');
+  assert.equal(plain('<li>One</li><li>Two</li>'), 'One Two');
+  assert.ok(clip(`${'a'.repeat(239)}\u{1F600} and more`).isWellFormed());
+  assert.ok(escXml('a\ud83d').isWellFormed());
+});
+
+test('a page states its own date', () => {
+  assert.equal(parsePublished('<script>{"datePublished": "2026-12-02T17:00:00+00:00"}</script>')?.published, Date.UTC(2026, 11, 2, 17) / 1000);
+  assert.equal(parsePublished('<p>none</p>'), null);
+});
+
+test('a hosted model counts once, the first time the list names it', () => {
+  const body = `<Update label="December 8, 2026">
+  ### qwen-audio-3.1-understanding
+
+  Now available in Singapore. An audio-language model.
+
+  ### qwen3.7-flash
+
+  qwen3.7-flash is now available with the US deployment scope in US (Virginia).
+</Update>
+
+<Update label="July 25, 2026">
+  ### qwen3.7-flash, qwen3.7-flash-2026-07-15
+
+  The Flash model series.
+</Update>
+`;
+  assert.deepEqual(firstListing(body, { url: 'https://x.test/models.md' }).map((i) => i.title), ['qwen3.7-flash, qwen3.7-flash-2026-07-15', 'qwen-audio-3.1-understanding']);
 });

@@ -1,3 +1,44 @@
+/* The timeline: which day is current, and which rings its dot has passed.
+   Without this script the dates still hold their place; only the shading
+   is missing. */
+(function () {
+  'use strict';
+  if (!document.querySelector('.when')) return;
+  var queued = false;
+
+  function draw() {
+    queued = false;
+    var days = document.querySelectorAll('.day');
+    if (!days.length) return;
+    /* where a date sticks, in pixels from the top of the window */
+    var stick = parseFloat(getComputedStyle(days[0].querySelector('.when')).top) || 0;
+    var current = days[0];
+    days.forEach(function (d) {
+      if (d.getBoundingClientRect().top <= stick + 24) current = d;
+    });
+    days.forEach(function (d) {
+      var box = d.getBoundingClientRect();
+      d.classList.toggle('on', d === current);
+      d.querySelector('.when').classList.toggle('leaving', d.nextElementSibling !== null && d.nextElementSibling.matches('.day') && box.bottom < stick + 30);
+      if (box.bottom < 0 || box.top > innerHeight) return;
+      d.querySelectorAll('.post').forEach(function (p) {
+        p.classList.toggle('passed', box.top < stick && p.getBoundingClientRect().top < stick + 10);
+      });
+    });
+  }
+
+  function queue() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(draw);
+  }
+
+  addEventListener('scroll', queue, { passive: true });
+  addEventListener('resize', queue);
+  document.addEventListener('results', queue);
+  queue();
+})();
+
 /* Filters without a page load. The form works as a plain GET without this
    script: it submits, and the server renders the same page. Here a change
    fetches that page and swaps in the filters and the results. */
@@ -7,6 +48,9 @@
   if (!form) return;
   var pending = null;
   var timer = 0;
+  /* the address the list now shows, and whether the last step was typing */
+  var shown = location.pathname + location.search;
+  var typing = false;
 
   /* the form as the shortest query string */
   function address() {
@@ -27,18 +71,22 @@
     return out;
   }
 
+  /* how to find the focused control again in the new markup */
   function control(el) {
-    return el && el.name ? { name: el.name, value: el.value } : null;
+    if (!el || !form.contains(el) || el.name === 'q') return null;
+    if (el.name) return 'input[name="' + el.name + '"][value="' + el.value + '"]';
+    if (el.matches('summary')) return 'details[data-facet="' + el.parentElement.dataset.facet + '"] summary';
+    return el.matches('button') ? 'button.' + el.classList[0] : null;
   }
 
   /* Swap what changed and keep the reader's place: open groups, the focused
-     control, the search text being typed, the rail's scroll position. */
+     control, the search text being typed, the groups' scroll position. */
   function swap(doc, keepOpen) {
     var next = doc.getElementById('filters');
     var results = doc.getElementById('results');
     if (!next || !results) return false;
     var held = control(document.activeElement);
-    var top = form.parentElement.scrollTop;
+    var top = form.querySelector('.filter-scroll').scrollTop;
     var toggle = form.querySelector('.toggle');
     var expanded = toggle.getAttribute('aria-expanded');
 
@@ -46,27 +94,28 @@
       if (keepOpen[d.dataset.facet] !== undefined) d.open = keepOpen[d.dataset.facet];
     });
     next.querySelector('.toggle').setAttribute('aria-expanded', expanded);
-    ['#facets', '.toggle'].forEach(function (s) {
+    ['#facets', '.toggle', '.scope', '.follow'].forEach(function (s) {
       form.querySelector(s).replaceWith(next.querySelector(s));
     });
     var q = form.elements.namedItem('q');
     if (document.activeElement !== q) q.value = next.elements.namedItem('q').value;
     document.getElementById('results').replaceWith(results);
+    /* the live region itself stays, so a screen reader reads the new count */
+    document.getElementById('count').textContent = doc.getElementById('count').textContent;
     document.title = doc.title;
     document.querySelectorAll('head link[rel=alternate]').forEach(function (l) {
       var m = doc.querySelector('head link[type="' + l.type + '"]');
       if (m) l.href = m.getAttribute('href');
     });
-    form.parentElement.scrollTop = top;
-    if (held && held.name !== 'q') {
-      form.querySelectorAll('input').forEach(function (i) {
-        if (i.name === held.name && i.value === held.value) i.focus({ preventScroll: true });
-      });
-    }
+    form.querySelector('.filter-scroll').scrollTop = top;
+    document.dispatchEvent(new Event('results'));
+    var again = held && form.querySelector(held);
+    if (again) again.focus({ preventScroll: true });
     return true;
   }
 
-  function go(url, push) {
+  /* step: 'push' for a new history entry, 'replace' to rewrite this one */
+  function go(url, step) {
     if (pending) pending.abort();
     var request = (pending = new AbortController());
     document.getElementById('results').setAttribute('aria-busy', 'true');
@@ -78,7 +127,8 @@
       .then(function (html) {
         var doc = new DOMParser().parseFromString(html, 'text/html');
         if (!swap(doc, openPanels())) throw new Error('unexpected page');
-        if (push) history.pushState(null, '', url);
+        shown = url.split('#')[0];
+        if (step) history[step + 'State'](null, '', url);
         return true;
       })
       .catch(function (err) {
@@ -95,54 +145,83 @@
 
   form.addEventListener('change', function (e) {
     if (e.target.name === 'q') return;
-    /* a lab outside the frontier group cannot stay chosen in that scope */
+    /* a lab or a country outside the frontier group cannot stay chosen in
+       that scope */
     if (e.target.name === 'scope') {
-      form.querySelectorAll('input[name=lab]:checked').forEach(function (i) {
+      form.querySelectorAll('input[name=lab]:checked, input[name=country]:checked').forEach(function (i) {
         if (e.target.value === 'frontier' && !i.hasAttribute('data-frontier')) i.checked = false;
       });
     }
     clearTimeout(timer);
-    go(address(), true).then(function (ok) { if (ok) toTop(); });
+    typing = false;
+    go(address(), 'push').then(function (ok) { if (ok) toTop(); });
   });
 
   form.addEventListener('input', function (e) {
     if (e.target.name !== 'q') return;
     clearTimeout(timer);
-    timer = setTimeout(function () { go(address(), true).then(function (ok) { if (ok) toTop(); }); }, 250);
+    timer = setTimeout(function () {
+      /* one history entry for a search, not one for each pause in typing */
+      go(address(), typing ? 'replace' : 'push').then(function (ok) { if (ok) toTop(); });
+      typing = true;
+    }, 250);
   });
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     clearTimeout(timer);
-    go(address(), true);
+    if (address() !== shown) go(address(), typing ? 'replace' : 'push');
+    typing = false;
   });
+
+  form.elements.namedItem('q').addEventListener('blur', function () { typing = false; });
 
   form.addEventListener('click', function (e) {
     var t = e.target.closest('.toggle');
     if (t) t.setAttribute('aria-expanded', t.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
+    if (e.target.closest('.done')) {
+      form.querySelector('.toggle').setAttribute('aria-expanded', 'false');
+      document.getElementById('results').scrollIntoView({ block: 'start' });
+    }
+    var copy = e.target.closest('.copy');
+    if (copy && navigator.clipboard) {
+      navigator.clipboard.writeText(new URL(copy.dataset.href, location.href).href).then(function () {
+        copy.textContent = 'Copied';
+        copy.setAttribute('aria-label', 'RSS link copied');
+        setTimeout(function () {
+          copy.textContent = 'Copy link';
+          copy.setAttribute('aria-label', 'Copy RSS link');
+        }, 2000);
+      }, function () {});
+    }
   });
 
-  /* chips, "Clear all" and "Show more" are ordinary links to the same page */
+  /* chips, tags, "Reset" and "Show more" are ordinary links to the same page */
   document.addEventListener('click', function (e) {
-    var a = e.target.closest('#results .chips a, #results .more a, #results .empty a');
+    var a = e.target.closest('#results .chips a, #results .tags a, #results .kicker a, #results .more a, #results .empty a, .filter-head a');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     var more = a.closest('.more');
     var first = a.hash.slice(1);
-    go(a.pathname + a.search, !more).then(function (ok) {
+    typing = false;
+    go(a.pathname + a.search, more ? 'replace' : 'push').then(function (ok) {
       if (!ok) return;
       if (more) {
         var link = document.getElementById(first) && document.getElementById(first).querySelector('a');
         if (link) link.focus({ preventScroll: true });
       } else {
+        form.elements.namedItem('q').value = new URLSearchParams(location.search).get('q') || '';
         var chips = document.querySelector('#results .chips a');
         (chips || form.elements.namedItem('q')).focus({ preventScroll: true });
+        toTop();
       }
     });
   });
 
   window.addEventListener('popstate', function () {
-    go(location.pathname + location.search, false).then(function () {
+    /* a jump within the page, such as the skip link, changes nothing here */
+    if (location.pathname + location.search === shown) return;
+    go(location.pathname + location.search, '').then(function () {
       var q = new URLSearchParams(location.search).get('q') || '';
       form.elements.namedItem('q').value = q;
     });

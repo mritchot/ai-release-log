@@ -2,9 +2,9 @@
  *  every named export here as a Worker entrypoint. */
 import { collectAll, loadStates } from './collect.ts';
 import type { Env } from './env.ts';
-import { atom, rss } from './feeds.ts';
-import { applyFilters, countOptions, resolve, parseFilters } from './filter.ts';
-import { PAGE, renderChangelog, renderFeeds, renderLabs, renderNotFound } from './render.ts';
+import { atom, feedItems, rss } from './feeds.ts';
+import { applyFilters, countOptions, parseFilters, resolve, unknownFilter } from './filter.ts';
+import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLabs, renderNotFound } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
 import { hash } from './util.ts';
 
@@ -19,8 +19,6 @@ const SECURITY: Record<string, string> = {
 
 /** Announcements kept in memory and searched. */
 const MAX_ROWS = 6000;
-/** Rows a single page can show. */
-const MAX_SHOW = 600;
 const TTL_MS = 60_000;
 
 interface Data {
@@ -35,10 +33,10 @@ async function load(env: Env): Promise<Data> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache;
   const [rows, states] = await Promise.all([
     env.DB.prepare(
-      'SELECT id, lab, source, url, title, summary, published, has_time, type, stage, weights FROM entries ORDER BY published DESC, first_seen DESC, id LIMIT ?1',
+      'SELECT id, lab, source, url, title, summary, published, has_time, type, stage, weights, first_seen AS seen FROM entries ORDER BY published DESC, first_seen DESC, id LIMIT ?1',
     )
       .bind(MAX_ROWS)
-      .all<{ id: string; lab: string; source: string; url: string; title: string; summary: string; published: number; has_time: number; type: string; stage: string | null; weights: string | null }>(),
+      .all<{ id: string; lab: string; source: string; url: string; title: string; summary: string; published: number; has_time: number; type: string; stage: string | null; weights: string | null; seen: number }>(),
     loadStates(env.DB),
   ]);
   const entries = rows.results.map(
@@ -48,12 +46,15 @@ async function load(env: Env): Promise<Data> {
   return cache;
 }
 
+const lastCheck = (states: Map<string, SourceState>): number | null => Math.max(0, ...[...states.values()].map((s) => s.lastOk ?? 0)) || null;
+
 /** Answers 304 when the reader already has this body. */
 function respond(request: Request, body: string, type: string, maxAge: number, status = 200): Response {
   const etag = `W/"${hash(body)}"`;
   const headers = { ...SECURITY, 'content-type': `${type}; charset=utf-8`, 'cache-control': `public, max-age=${maxAge}`, etag };
-  const seen = (request.headers.get('if-none-match') ?? '').split(',').map((s) => s.trim());
-  if (status === 200 && seen.includes(etag)) return new Response(null, { status: 304, headers });
+  const weak = (tag: string): string => tag.trim().replace(/^W\//, '');
+  const held = (request.headers.get('if-none-match') ?? '').split(',').map(weak);
+  if (status === 200 && (held.includes(weak(etag)) || held.includes('*'))) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : body, { status, headers });
 }
 
@@ -72,18 +73,18 @@ export default {
         const filters = parseFilters(url.searchParams);
         const asked = Number(url.searchParams.get('show'));
         const show = Number.isInteger(asked) ? Math.min(Math.max(asked, PAGE), MAX_SHOW) : PAGE;
-        const checked = Math.max(0, ...[...states.values()].map((s) => s.checked)) || null;
-        const html = renderChangelog({ filters, matches: applyFilters(entries, filters, now), counts: countOptions(entries, filters, now), show, checked });
+        const html = renderChangelog({ filters, matches: applyFilters(entries, filters, now), counts: countOptions(entries, filters, now), show, checked: lastCheck(states) });
         return respond(request, html, 'text/html', 60);
       }
       case '/feed.xml':
       case '/atom.xml': {
-        const { entries } = await load(env);
+        // a wrong value must not turn a narrow feed into a wide one
+        const wrong = unknownFilter(url.searchParams);
+        if (wrong) return respond(request, `Unknown value for "${wrong}". See ${origin}/feeds/ for the feed addresses.\n`, 'text/plain', 300, 400);
+        const { entries, states } = await load(env);
         const filters = parseFilters(url.searchParams);
-        const matches = applyFilters(entries, filters, now);
-        return url.pathname === '/feed.xml'
-          ? respond(request, rss(matches, filters, origin), 'application/rss+xml', 300)
-          : respond(request, atom(matches, filters, origin), 'application/atom+xml', 300);
+        const view = { entries: feedItems(applyFilters(entries, filters, now), now), filters, origin, checked: lastCheck(states) ?? now };
+        return url.pathname === '/feed.xml' ? respond(request, rss(view), 'application/rss+xml', 300) : respond(request, atom(view), 'application/atom+xml', 300);
       }
       case '/labs/': {
         const { entries, states } = await load(env);
@@ -92,7 +93,10 @@ export default {
         return respond(request, renderLabs(states, counts), 'text/html', 60);
       }
       case '/feeds/':
-        return respond(request, renderFeeds(origin), 'text/html', 300);
+        return respond(request, renderFeeds(), 'text/html', 300);
+      case '/contact/':
+        return respond(request, renderContact(), 'text/html', 300);
+      case '/contact':
       case '/labs':
       case '/feeds':
         return Response.redirect(`${url.origin}${url.pathname}/`, 301);
@@ -104,6 +108,6 @@ export default {
   },
 
   async scheduled(_controller, env, ctx): Promise<void> {
-    ctx.waitUntil(collectAll(env, Math.floor(Date.now() / 1000)).then(() => { cache = null; }));
+    ctx.waitUntil(collectAll(env, Math.floor(Date.now() / 1000)).finally(() => { cache = null; }));
   },
 } satisfies ExportedHandler<Env>;

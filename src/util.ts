@@ -2,10 +2,14 @@ export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 }
 
-/** Text for XML 1.0: escaped, without the control characters XML forbids. */
+/** The first `max` code units, without half of a split character at the end. */
+export const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\ud800-\udbff]$/, '');
+
+/** Text for XML 1.0: escaped, without the control characters and the unpaired
+ *  surrogates XML forbids. */
 export function escXml(s: string): string {
   // eslint-disable-next-line no-control-regex
-  return esc(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, ''));
+  return esc(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '').replace(/\p{Cs}/gu, ''));
 }
 
 const NAMED: Record<string, string> = {
@@ -23,14 +27,24 @@ export function decodeEntities(s: string): string {
   });
 }
 
+/** Typographic hyphens as the plain one, so names compare and can be found. */
+export const hyphens = (s: string): string => s.replace(/[\u2010-\u2012]/g, '-');
+
+/** Text read from one field. Every field is clipped far below this, and the
+ *  limit keeps a broken page from holding up the collector. */
+const MAX_TEXT = 20_000;
+
 /** HTML or Markdown source as one line of plain text. */
 export function plain(html: string): string {
-  return decodeEntities(
+  return hyphens(decodeEntities(
     html
+      .slice(0, MAX_TEXT)
       .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-      .replace(/<!--[\s\S]*?-->/g, ' ')
-      .replace(/<\/?[a-z][^>]*>/gi, ' '),
-  )
+      .replace(/<!--[\s\S]*?-->/g, '')
+      // marks inside a word leave no space behind
+      .replace(/<\/?(?:wbr|b|strong|em|i|u|mark|code|sub|sup)(?:\s[^<>]*)?\/?>/gi, '')
+      .replace(/<\/?[a-z][^<>]*>/gi, ' '),
+  ))
     .replace(/[​‌‍⁠﻿­]/g, '')
     .replace(/\s+/g, ' ')
     .replace(/ ([.,;:!?)])/g, '$1')
@@ -41,11 +55,12 @@ export function plain(html: string): string {
 export function plainMarkdown(md: string): string {
   return plain(
     md
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .slice(0, MAX_TEXT)
+      .replace(/!\[[^[\]]*\]\([^()]*\)/g, '')
+      .replace(/\[([^[\]]*)\]\([^()]*\)/g, '$1')
       .replace(/`([^`]*)`/g, (_, code: string) => code.replace(/</g, '&lt;'))
       .replace(/(\*\*|__)(.+?)\1/g, '$2')
-      .replace(/^\s*(?:[-*+]|\d+\.|#+|>)\s+/gm, ''),
+      .replace(/^[ \t]*(?:[-*+]|\d+\.|#+|>)\s+/gm, ''),
   );
 }
 
@@ -53,12 +68,12 @@ export function plainMarkdown(md: string): string {
  *  enough, otherwise at a word. */
 export function clip(text: string, max = 240): string {
   if (text.length <= max) return text;
-  const head = text.slice(0, max + 1);
+  const head = cut(text, max + 1);
   const ends = [...head.matchAll(/[.!?。](?=\s|$)/g)].map((m) => (m.index ?? 0) + 1);
   const end = ends.at(-1) ?? 0;
   if (end >= max * 0.4) return head.slice(0, end);
   const space = head.lastIndexOf(' ');
-  return `${head.slice(0, space > max * 0.6 ? space : max).replace(/[\s,;:.–—-]+$/, '')}…`;
+  return `${cut(head, space > max * 0.6 ? space : max).replace(/[\s,;:.–—-]+$/, '')}…`;
 }
 
 /** FNV-1a over UTF-16 code units, twice with different offsets: a short
@@ -110,10 +125,12 @@ const NUMBER = new Intl.NumberFormat('en-US');
 export const fmt = (n: number): string => NUMBER.format(n);
 
 const DAY = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const SHORT_DAY = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 
 export const isoDay = (sec: number): string => new Date(sec * 1000).toISOString().slice(0, 10);
 export const longDay = (sec: number): string => DAY.format(new Date(sec * 1000));
+export const shortDay = (sec: number): string => SHORT_DAY.format(new Date(sec * 1000));
 export const clock = (sec: number): string => `${CLOCK.format(new Date(sec * 1000))} UTC`;
 
 const REGION = new Intl.DisplayNames(['en'], { type: 'region' });

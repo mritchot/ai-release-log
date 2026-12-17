@@ -9,10 +9,12 @@ given on the Labs page. "All labs" shows every lab the collector follows.
 ## Filters
 
 - **Model weights**: open weights can be downloaded; closed models run only
-  on the lab's service or its partners'. An announcement that names no model
-  has neither label.
+  on the lab's service or its partners'. "Weights not stated" shows model
+  releases whose source does not say. Other announcements carry a label only
+  when their title names a model.
 - **Lab**, **Type**, **Launch stage**, **Country** and **Date**.
-- **Search** matches every word in the title, the summary and the lab name.
+- **Search** matches every word in the title, the summary and the lab name,
+  including former names such as xAI and Zhipu.
 
 Choices in one group widen the list. Choices in different groups narrow it.
 The address of the page holds the filters.
@@ -24,6 +26,9 @@ string as the page:
 
     /feed.xml?scope=all&weights=open&type=model
     /atom.xml?lab=deepseek
+
+A feed holds the last 14 days, with at least 60 announcements and at most 300.
+An address whose filter value is unknown returns an error.
 
 ## Local development
 
@@ -47,7 +52,14 @@ page shows when each source was last read and which ones fail.
 To add a lab, add it to `src/labs.ts`, add its sources to `src/sources.ts`,
 and run `scripts/try-sources.mjs` with the new id.
 
+## Hosting
+
+A Cloudflare Worker with a D1 database. One collection reads about 60
+addresses, which is more than the Workers Free plan allows, so the collector
+needs Workers Paid.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Announcement titles and summaries belong to the
-labs that published them.
+labs that published them. The fonts in `public/fonts` are under the SIL Open
+Font License.

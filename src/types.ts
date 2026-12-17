@@ -30,6 +30,10 @@ export interface Entry {
   type: EntryType;
   stage: Stage | null;
   weights: Weights | null;
+  /** Unix seconds when the collector first stored it. */
+  seen: number;
+  /** Id in the feeds, when a merged entry was first sent under another one. */
+  feedId?: string;
 }
 
 export interface SourceState {
@@ -67,6 +71,8 @@ export interface Source {
   keep?: (item: RawItem) => boolean;
   /** Read each new page once for its description; the source gives none. */
   describe?: boolean;
+  /** Take the date from each page, because the list's dates run ahead of it. */
+  pageDate?: boolean;
   /** Hosts an item may link to. Anything else is dropped. */
   hosts: string[];
 }
@@ -85,10 +91,6 @@ export interface Lab {
   focus: string;
   /** One of the twelve labs in the default view. */
   frontier?: boolean;
-  /** Best score on the Artificial Analysis Intelligence Index. */
-  score?: number;
-  /** The scoring model. */
-  best?: string;
   /** Listed on the Artificial Analysis language model leaderboard. */
   listed: boolean;
 }

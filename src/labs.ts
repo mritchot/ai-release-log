@@ -1,5 +1,5 @@
-/** The labs this site knows. `listed` and `score` come from the Artificial
- *  Analysis language model leaderboard as read on INDEX_DATE. Openness is the
+/** The labs this site knows. `listed` says whether the Artificial Analysis
+ *  language model leaderboard had the lab on INDEX_DATE. Openness is the
  *  lab as a whole; each announcement carries its own. */
 import { SOURCES } from './sources.ts';
 import type { Lab } from './types.ts';
@@ -11,68 +11,68 @@ export const INDEX_DATE = Date.UTC(2026, 11, 17) / 1000;
 
 /** HTML shown above the frontier group on the Labs page. */
 export const FRONTIER_NOTE =
-  'The twelve labs whose best model scored highest on the <a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener">Artificial Analysis Intelligence Index</a> on December 17, 2026. This is the default view.';
+  'The twelve labs whose best model scored highest on the <a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener">Artificial Analysis Intelligence Index</a> on December 17, 2026. The changelog shows these labs by default.';
 
 export const LABS: readonly Lab[] = [
-  { id: 'anthropic', name: 'Anthropic', country: 'US', homepage: 'https://www.anthropic.com/', news: 'https://www.anthropic.com/news', openness: 'closed', focus: 'Claude models', frontier: true, score: 64.8, best: 'Claude Fable 5.2', listed: true },
-  { id: 'openai', name: 'OpenAI', country: 'US', homepage: 'https://openai.com/', news: 'https://openai.com/news/', openness: 'both', focus: 'GPT models and ChatGPT', frontier: true, score: 64.0, best: 'GPT-6.3 Astra', listed: true },
-  { id: 'google', name: 'Google', country: 'US', homepage: 'https://deepmind.google/', news: 'https://deepmind.google/blog/', openness: 'both', focus: 'Gemini and Gemma models', frontier: true, score: 61.5, best: 'Gemini 4 Neon', listed: true },
-  { id: 'meta', name: 'Meta', country: 'US', homepage: 'https://research.meta.ai/', news: 'https://research.meta.ai/blog/', openness: 'both', focus: 'Muse models', frontier: true, score: 49.9, best: 'Muse Wonder Full', listed: true },
-  { id: 'minimax', name: 'MiniMax', country: 'CN', homepage: 'https://www.minimax.io/', news: 'https://www.minimax.io/news', openness: 'both', focus: 'MiniMax language, video and speech models', frontier: true, score: 46.7, best: 'MiniMax-M4', listed: true },
-  { id: 'kimi', name: 'Moonshot AI (Kimi)', country: 'CN', homepage: 'https://www.kimi.com/', news: 'https://www.kimi.com/en/blog/', openness: 'both', focus: 'Kimi models', frontier: true, score: 46.6, best: 'Kimi K3.1 Pro', listed: true },
-  { id: 'alibaba', name: 'Alibaba (Qwen)', country: 'CN', homepage: 'https://qwen.ai/', news: 'https://qwen.ai/blog', openness: 'both', focus: 'Qwen and Wan models', frontier: true, score: 42.8, best: 'Qwen4 Max', listed: true },
-  { id: 'zai', name: 'Z.ai', country: 'CN', homepage: 'https://z.ai/', news: 'https://www.zhipuai.cn/en/research', openness: 'both', focus: 'GLM models', frontier: true, score: 41.7, best: 'GLM-5.4', listed: true },
-  { id: 'deepseek', name: 'DeepSeek', country: 'CN', homepage: 'https://www.deepseek.com/', news: 'https://www.deepseek.com/en/news/', openness: 'open', focus: 'DeepSeek models', frontier: true, score: 40.6, best: 'DeepSeek V4.1 Flash 1214', listed: true },
-  { id: 'stepfun', name: 'StepFun', country: 'CN', homepage: 'https://www.stepfun.com/', news: 'https://www.stepfun.com/news', openness: 'both', focus: 'Step language, speech and image models', frontier: true, score: 40.4, best: 'Step 5', listed: true },
-  { id: 'amazon', name: 'Amazon', country: 'US', homepage: 'https://www.amazon.science/', news: 'https://www.aboutamazon.com/news/tag/artificial-intelligence', openness: 'both', focus: 'Nova and Ergo models', frontier: true, score: 38.0, best: 'Amazon Ergo', listed: true },
-  { id: 'spacexsi', name: 'SpaceX Super Intelligence', country: 'US', homepage: 'https://spacexsi.com/', news: 'https://spacexsi.com/news', openness: 'closed', focus: 'Grok models; formerly xAI', frontier: true, score: 35.4, best: 'Grok 4.7', listed: true },
+  { id: 'anthropic', name: 'Anthropic', country: 'US', homepage: 'https://www.anthropic.com/', news: 'https://www.anthropic.com/news', openness: 'closed', focus: 'Claude models', frontier: true, listed: true },
+  { id: 'openai', name: 'OpenAI', country: 'US', homepage: 'https://openai.com/', news: 'https://openai.com/news/', openness: 'both', focus: 'GPT models and ChatGPT', frontier: true, listed: true },
+  { id: 'google', name: 'Google', country: 'US', homepage: 'https://deepmind.google/', news: 'https://deepmind.google/blog/', openness: 'both', focus: 'Gemini and Gemma models', frontier: true, listed: true },
+  { id: 'meta', name: 'Meta', country: 'US', homepage: 'https://research.meta.ai/', news: 'https://research.meta.ai/blog/', openness: 'both', focus: 'Muse models', frontier: true, listed: true },
+  { id: 'minimax', name: 'MiniMax', country: 'CN', homepage: 'https://www.minimax.io/', news: 'https://www.minimax.io/news', openness: 'both', focus: 'MiniMax language, video and speech models', frontier: true, listed: true },
+  { id: 'kimi', name: 'Moonshot AI (Kimi)', country: 'CN', homepage: 'https://www.kimi.com/', news: 'https://www.kimi.com/en/blog/', openness: 'both', focus: 'Kimi models', frontier: true, listed: true },
+  { id: 'alibaba', name: 'Alibaba (Qwen)', country: 'CN', homepage: 'https://qwen.ai/', news: 'https://qwen.ai/blog', openness: 'both', focus: 'Qwen and Wan models', frontier: true, listed: true },
+  { id: 'zai', name: 'Z.ai', country: 'CN', homepage: 'https://z.ai/', news: 'https://www.zhipuai.cn/en/research', openness: 'both', focus: 'GLM models', frontier: true, listed: true },
+  { id: 'deepseek', name: 'DeepSeek', country: 'CN', homepage: 'https://www.deepseek.com/', news: 'https://www.deepseek.com/en/news/', openness: 'open', focus: 'DeepSeek models', frontier: true, listed: true },
+  { id: 'stepfun', name: 'StepFun', country: 'CN', homepage: 'https://www.stepfun.com/', news: 'https://www.stepfun.com/news', openness: 'both', focus: 'Step language, speech and image models', frontier: true, listed: true },
+  { id: 'amazon', name: 'Amazon', country: 'US', homepage: 'https://www.amazon.science/', news: 'https://www.aboutamazon.com/news/tag/artificial-intelligence', openness: 'both', focus: 'Nova and Ergo models', frontier: true, listed: true },
+  { id: 'spacexsi', name: 'SpaceX Super Intelligence', country: 'US', homepage: 'https://spacexsi.com/', news: 'https://spacexsi.com/news', openness: 'closed', focus: 'Grok models; formerly xAI', frontier: true, listed: true },
 
   // also on the leaderboard
   { id: 'ai21-labs', name: 'AI21 Labs', country: 'IL', homepage: 'https://www.ai21.com/', news: 'https://www.ai21.com/blog/', openness: 'open', focus: 'Jamba language models and enterprise post-training', listed: true },
   { id: 'ai9stars', name: 'AI9Stars', country: '', homepage: 'https://huggingface.co/ai9stars', news: '', openness: 'open', focus: 'Small open language models (G9v3)', listed: true },
   { id: 'ai2', name: 'Ai2 (Allen Institute for AI)', country: 'US', homepage: 'https://allenai.org/', news: 'https://allenai.org/blog', openness: 'open', focus: 'Fully open language and multimodal research models', listed: true },
-  { id: 'apodex', name: 'Apodex', country: 'US', homepage: 'https://www.apodex.com/', news: 'https://www.apodex.com/blog', openness: 'closed', focus: 'Reasoning and agent models for scientific discovery', score: 13.7, best: 'Apodex 1.1', listed: true },
+  { id: 'apodex', name: 'Apodex', country: 'US', homepage: 'https://www.apodex.com/', news: 'https://www.apodex.com/blog', openness: 'closed', focus: 'Reasoning and agent models for scientific discovery', listed: true },
   { id: 'arcee-ai', name: 'Arcee AI', country: 'US', homepage: 'https://www.arcee.ai/', news: 'https://www.arcee.ai/blog', openness: 'open', focus: 'Trinity open-weight language models', listed: true },
-  { id: 'baidu', name: 'Baidu (ERNIE)', country: 'CN', homepage: 'https://ernie.baidu.com/', news: 'https://ernie.baidu.com/research/', openness: 'both', focus: 'ERNIE language and multimodal models', score: 31.3, best: 'ERNIE 5.5 Flash Preview', listed: true },
+  { id: 'baidu', name: 'Baidu (ERNIE)', country: 'CN', homepage: 'https://ernie.baidu.com/', news: 'https://ernie.baidu.com/research/', openness: 'both', focus: 'ERNIE language and multimodal models', listed: true },
   { id: 'celeris', name: 'Celeris', country: 'US', homepage: 'https://celeris.ai/', news: 'https://celeris.ai/blog', openness: 'closed', focus: 'Fast diffusion language models', listed: true },
-  { id: 'china-mobile', name: 'China Mobile (Jiutian)', country: 'CN', homepage: 'https://jiutian.10086.cn/', news: 'https://www.chinamobileltd.com/en/media/press.php', openness: 'closed', focus: 'Jiutian (JT) language models', score: 19.0, best: 'JT-4.1 Flash 236B A21B', listed: true },
-  { id: 'cohere', name: 'Cohere', country: 'CA', homepage: 'https://cohere.com/', news: 'https://cohere.com/blog', openness: 'open', focus: 'Enterprise language, embedding and speech models', score: 6.2, best: 'Command A+', listed: true },
+  { id: 'china-mobile', name: 'China Mobile (Jiutian)', country: 'CN', homepage: 'https://jiutian.10086.cn/', news: 'https://www.chinamobileltd.com/en/media/press.php', openness: 'closed', focus: 'Jiutian (JT) language models', listed: true },
+  { id: 'cohere', name: 'Cohere', country: 'CA', homepage: 'https://cohere.com/', news: 'https://cohere.com/blog', openness: 'open', focus: 'Enterprise language, embedding and speech models', listed: true },
   { id: 'deep-cogito', name: 'Deep Cogito', country: 'US', homepage: 'https://www.deepcogito.com/', news: 'https://www.deepcogito.com/research', openness: 'open', focus: 'Cogito open hybrid reasoning models', listed: true },
   { id: 'ibm', name: 'IBM (Granite)', country: 'US', homepage: 'https://www.ibm.com/granite', news: 'https://research.ibm.com/blog', openness: 'open', focus: 'Granite enterprise language, vision and speech models', listed: true },
   { id: 'inception', name: 'Inception', country: 'US', homepage: 'https://www.inceptionlabs.ai/', news: 'https://www.inceptionlabs.ai/research', openness: 'closed', focus: 'Mercury diffusion language models', listed: true },
-  { id: 'inclusionai', name: 'InclusionAI (Ant Group)', country: 'CN', homepage: 'https://www.inclusion-ai.org/', news: 'https://www.inclusion-ai.org/blog', openness: 'open', focus: 'Ling, Ring and Ming open models', score: 32.7, best: 'Ling 3.2 Flash', listed: true },
-  { id: 'institute-of-foundation-models', name: 'Institute of Foundation Models (MBZUAI)', country: 'AE', homepage: 'https://ifm.ai/', news: 'https://mbzuai.ac.ae/news/', openness: 'open', focus: 'K2 fully open language models', score: 17.8, best: 'K2 Horizon 375B A23B', listed: true },
-  { id: 'joy-future-academy', name: 'Joy Future Academy (JD.com)', country: 'CN', homepage: 'https://joyai.jd.com/', news: '', openness: 'closed', focus: 'JoyAI vision-language models', score: 27.9, best: 'JoyAI-VL-Preview', listed: true },
-  { id: 'kt', name: 'KT (Korea Telecom)', country: 'KR', homepage: 'https://corp.kt.com/eng/', news: 'https://corp.kt.com/eng/html/promote/news/report_list.html', openness: 'closed', focus: 'Mi:dm Korean language models', score: 10.6, best: 'Mi:dm K 3.0 Pro', listed: true },
+  { id: 'inclusionai', name: 'InclusionAI (Ant Group)', country: 'CN', homepage: 'https://www.inclusion-ai.org/', news: 'https://www.inclusion-ai.org/blog', openness: 'open', focus: 'Ling, Ring and Ming open models', listed: true },
+  { id: 'institute-of-foundation-models', name: 'Institute of Foundation Models (MBZUAI)', country: 'AE', homepage: 'https://ifm.ai/', news: 'https://mbzuai.ac.ae/news/', openness: 'open', focus: 'K2 fully open language models', listed: true },
+  { id: 'joy-future-academy', name: 'Joy Future Academy (JD.com)', country: 'CN', homepage: 'https://joyai.jd.com/', news: '', openness: 'closed', focus: 'JoyAI vision-language models', listed: true },
+  { id: 'kt', name: 'KT (Korea Telecom)', country: 'KR', homepage: 'https://corp.kt.com/eng/', news: 'https://corp.kt.com/eng/html/promote/news/report_list.html', openness: 'closed', focus: 'Mi:dm Korean language models', listed: true },
   { id: 'kuaishou', name: 'Kuaishou (KwaiKAT, Kling)', country: 'CN', homepage: 'https://www.streamlake.ai/', news: '', openness: 'closed', focus: 'KAT-Coder coding models and Kling video models', listed: true },
-  { id: 'lg-ai-research', name: 'LG AI Research', country: 'KR', homepage: 'https://www.lgresearch.ai/', news: 'https://www.lgresearch.ai/news', openness: 'open', focus: 'EXAONE language and vision models', score: 7.6, best: 'K-EXAONE 2.0', listed: true },
-  { id: 'liquid-ai', name: 'Liquid AI', country: 'US', homepage: 'https://www.liquid.ai/', news: 'https://www.liquid.ai/news', openness: 'open', focus: 'Small on-device foundation models (LFM)', score: 6.0, best: 'LFM3-1.7B', listed: true },
+  { id: 'lg-ai-research', name: 'LG AI Research', country: 'KR', homepage: 'https://www.lgresearch.ai/', news: 'https://www.lgresearch.ai/news', openness: 'open', focus: 'EXAONE language and vision models', listed: true },
+  { id: 'liquid-ai', name: 'Liquid AI', country: 'US', homepage: 'https://www.liquid.ai/', news: 'https://www.liquid.ai/news', openness: 'open', focus: 'Small on-device foundation models (LFM)', listed: true },
   { id: 'longcat', name: 'LongCat (Meituan)', country: 'CN', homepage: 'https://longcat.chat/', news: 'https://tech.meituan.com/', openness: 'open', focus: 'LongCat agentic and multimodal models', listed: true },
   { id: 'microsoft', name: 'Microsoft AI', country: 'US', homepage: 'https://microsoft.ai/', news: 'https://microsoft.ai/blog/', openness: 'both', focus: 'MAI and Phi models', listed: true },
-  { id: 'mistral', name: 'Mistral AI', country: 'FR', homepage: 'https://mistral.ai/', news: 'https://mistral.ai/news/', openness: 'both', focus: 'Open and commercial language models', score: 26.1, best: 'Mistral Large 4', listed: true },
+  { id: 'mistral', name: 'Mistral AI', country: 'FR', homepage: 'https://mistral.ai/', news: 'https://mistral.ai/news/', openness: 'both', focus: 'Open and commercial language models', listed: true },
   { id: 'motif-technologies', name: 'Motif Technologies', country: 'KR', homepage: 'https://motiftech.io/en', news: 'https://motiftech.io/en/resources/news/', openness: 'both', focus: 'Motif language and video models', listed: true },
-  { id: 'multiverse-computing', name: 'Multiverse Computing', country: 'ES', homepage: 'https://multiversecomputing.com/', news: 'https://multiversecomputing.com/news', openness: 'both', focus: 'Compressed versions of open language models', score: 23.1, best: 'Quasar 1.2 358B', listed: true },
-  { id: 'nvidia', name: 'NVIDIA', country: 'US', homepage: 'https://www.nvidia.com/en-us/', news: 'https://blogs.nvidia.com/', openness: 'open', focus: 'Nemotron models and AI hardware', score: 13.6, best: 'Nemotron 3.5 Super VL', listed: true },
-  { id: 'nanbeige-llm-lab', name: 'Nanbeige LLM Lab (BOSS Zhipin)', country: 'CN', homepage: 'https://huggingface.co/Nanbeige', news: '', openness: 'open', focus: 'Small open agentic language models', score: 20.4, best: 'Nanbeige4.3-33B', listed: true },
+  { id: 'multiverse-computing', name: 'Multiverse Computing', country: 'ES', homepage: 'https://multiversecomputing.com/', news: 'https://multiversecomputing.com/news', openness: 'both', focus: 'Compressed versions of open language models', listed: true },
+  { id: 'nvidia', name: 'NVIDIA', country: 'US', homepage: 'https://www.nvidia.com/en-us/', news: 'https://blogs.nvidia.com/', openness: 'open', focus: 'Nemotron models and AI hardware', listed: true },
+  { id: 'nanbeige-llm-lab', name: 'Nanbeige LLM Lab (BOSS Zhipin)', country: 'CN', homepage: 'https://huggingface.co/Nanbeige', news: '', openness: 'open', focus: 'Small open agentic language models', listed: true },
   { id: 'naver', name: 'NAVER (HyperCLOVA X)', country: 'KR', homepage: 'https://clova.ai/en', news: 'https://clova.ai/en/tech-blog', openness: 'open', focus: 'HyperCLOVA X Korean language models', listed: true },
   { id: 'nous-research', name: 'Nous Research', country: 'US', homepage: 'https://nousresearch.com/', news: 'https://nousresearch.com/blog', openness: 'open', focus: 'Hermes open models and agents', listed: true },
-  { id: 'openbmb', name: 'OpenBMB', country: 'CN', homepage: 'https://openbmb.cn/en', news: 'https://openbmb.cn/en/newsroom', openness: 'open', focus: 'MiniCPM small language and multimodal models', score: 10.9, best: 'MiniCPM5-15B-A2.5B', listed: true },
+  { id: 'openbmb', name: 'OpenBMB', country: 'CN', homepage: 'https://openbmb.cn/en', news: 'https://openbmb.cn/en/newsroom', openness: 'open', focus: 'MiniCPM small language and multimodal models', listed: true },
   { id: 'perplexity', name: 'Perplexity', country: 'US', homepage: 'https://www.perplexity.ai/', news: 'https://www.perplexity.ai/hub/blog', openness: 'open', focus: 'AI search, agents and retrieval models', listed: true },
   { id: 'prime-intellect', name: 'Prime Intellect', country: 'US', homepage: 'https://www.primeintellect.ai/', news: 'https://www.primeintellect.ai/blog', openness: 'open', focus: 'INTELLECT models and open training tools', listed: true },
-  { id: 'reflection', name: 'Reflection', country: 'US', homepage: 'https://reflection.ai/', news: 'https://reflection.ai/blog', openness: 'both', focus: 'Beam open-weight language models', score: 31.4, best: 'Beam 2.0 (Pre-RL Checkpoint)', listed: true },
+  { id: 'reflection', name: 'Reflection', country: 'US', homepage: 'https://reflection.ai/', news: 'https://reflection.ai/blog', openness: 'both', focus: 'Beam open-weight language models', listed: true },
   { id: 'reka-ai', name: 'Reka AI', country: 'US', homepage: 'https://reka.ai/', news: 'https://reka.ai/news', openness: 'open', focus: 'Multimodal and world models', listed: true },
-  { id: 'sk-telecom', name: 'SK Telecom', country: 'KR', homepage: 'https://www.sktelecom.com/', news: 'https://news.sktelecom.com/en', openness: 'open', focus: 'A.X Korean language models', score: 9.0, best: 'A.X-K2', listed: true },
-  { id: 'sapiens-ai', name: 'Sapiens AI (Agnes AI)', country: 'SG', homepage: 'https://agnes-ai.com/', news: '', openness: 'closed', focus: 'Agnes text, image and video models', score: 24.1, best: 'Agnes 2.5 Pro Theta', listed: true },
+  { id: 'sk-telecom', name: 'SK Telecom', country: 'KR', homepage: 'https://www.sktelecom.com/', news: 'https://news.sktelecom.com/en', openness: 'open', focus: 'A.X Korean language models', listed: true },
+  { id: 'sapiens-ai', name: 'Sapiens AI (Agnes AI)', country: 'SG', homepage: 'https://agnes-ai.com/', news: '', openness: 'closed', focus: 'Agnes text, image and video models', listed: true },
   { id: 'sarvam-ai', name: 'Sarvam AI', country: 'IN', homepage: 'https://www.sarvam.ai/', news: 'https://www.sarvam.ai/blogs', openness: 'open', focus: 'Indian-language text, speech and vision models', listed: true },
   { id: 'servicenow-ai', name: 'ServiceNow AI', country: 'US', homepage: 'https://www.servicenow.com/', news: 'https://newsroom.servicenow.com/', openness: 'open', focus: 'Apriel enterprise language and voice models', listed: true },
-  { id: 'shanghai-innovation-institute', name: 'Shanghai Innovation Institute (Nex)', country: 'CN', homepage: 'https://nex-agi.com/', news: 'https://www.sii.edu.cn/czxw/list.htm', openness: 'both', focus: 'Nex agentic language models', score: 30.3, best: 'Nex N3-Flash-Preview', listed: true },
+  { id: 'shanghai-innovation-institute', name: 'Shanghai Innovation Institute (Nex)', country: 'CN', homepage: 'https://nex-agi.com/', news: 'https://www.sii.edu.cn/czxw/list.htm', openness: 'both', focus: 'Nex agentic language models', listed: true },
   { id: 'swiss-ai-initiative', name: 'Swiss AI Initiative', country: 'CH', homepage: 'https://www.swiss-ai.org/', news: '', openness: 'open', focus: 'Apertus open multilingual models', listed: true },
   { id: 'technology-innovation-institute', name: 'Technology Innovation Institute (Falcon)', country: 'AE', homepage: 'https://falconllm.tii.ae/', news: 'https://falcon-lm.github.io/blog/', openness: 'open', focus: 'Falcon open language and vision models', listed: true },
-  { id: 'tencent', name: 'Tencent (Hy, formerly Hunyuan)', country: 'CN', homepage: 'https://hy.tencent.com/', news: 'https://hy.tencent.com/research', openness: 'open', focus: 'Hy language, 3D and video models', score: 34.6, best: 'Tencent Hy4', listed: true },
-  { id: 'thinking-machines', name: 'Thinking Machines Lab', country: 'US', homepage: 'https://thinkingmachines.ai/', news: 'https://thinkingmachines.ai/news/', openness: 'open', focus: 'Inkling models and Tinker training API', score: 30.7, best: 'Inkling 2 Small', listed: true },
+  { id: 'tencent', name: 'Tencent (Hy, formerly Hunyuan)', country: 'CN', homepage: 'https://hy.tencent.com/', news: 'https://hy.tencent.com/research', openness: 'open', focus: 'Hy language, 3D and video models', listed: true },
+  { id: 'thinking-machines', name: 'Thinking Machines Lab', country: 'US', homepage: 'https://thinkingmachines.ai/', news: 'https://thinkingmachines.ai/news/', openness: 'open', focus: 'Inkling models and Tinker training API', listed: true },
   { id: 'trillion-labs', name: 'Trillion Labs', country: 'KR', homepage: 'https://trillionlabs.co/', news: '', openness: 'open', focus: 'Korean language models and industrial AI', listed: true },
-  { id: 'upstage', name: 'Upstage', country: 'KR', homepage: 'https://www.upstage.ai/', news: 'https://www.upstage.ai/blog', openness: 'both', focus: 'Solar language models and document AI', score: 24.5, best: 'Solar Mini 4.5', listed: true },
-  { id: 'xiaomi', name: 'Xiaomi MiMo', country: 'CN', homepage: 'https://mimo.xiaomi.com/', news: 'https://mimo.xiaomi.com/#blog', openness: 'open', focus: 'MiMo language, speech and agent models', score: 29.9, best: 'MiMo-V2.6-Pro', listed: true },
+  { id: 'upstage', name: 'Upstage', country: 'KR', homepage: 'https://www.upstage.ai/', news: 'https://www.upstage.ai/blog', openness: 'both', focus: 'Solar language models and document AI', listed: true },
+  { id: 'xiaomi', name: 'Xiaomi MiMo', country: 'CN', homepage: 'https://mimo.xiaomi.com/', news: 'https://mimo.xiaomi.com/#blog', openness: 'open', focus: 'MiMo language, speech and agent models', listed: true },
 
   // not on the leaderboard
   { id: 'bytedance-seed', name: 'ByteDance Seed', country: 'CN', homepage: 'https://seed.bytedance.com/en/', news: 'https://seed.bytedance.com/en/', openness: 'both', focus: 'Language, image, video, audio and 3D models', listed: false },
@@ -175,6 +175,15 @@ export const LABS: readonly Lab[] = [
   { id: 'smallest-ai', name: 'Smallest.ai', country: 'US', homepage: 'https://smallest.ai', news: 'https://smallest.ai/blog', openness: 'closed', focus: 'Small speech models', listed: false },
   { id: 'twelve-labs', name: 'Twelve Labs', country: 'US', homepage: 'https://www.twelvelabs.io', news: 'https://www.twelvelabs.io/research', openness: 'closed', focus: 'Video understanding models', listed: false },
 ];
+
+/** Former and common names, searched with the lab's own. */
+export const ALIASES: Readonly<Record<string, string>> = {
+  alibaba: 'Tongyi',
+  amazon: 'AWS',
+  google: 'DeepMind',
+  spacexsi: 'xAI',
+  zai: 'Zhipu',
+};
 
 export const LAB_BY_ID: ReadonlyMap<string, Lab> = new Map(LABS.map((l) => [l.id, l]));
 
