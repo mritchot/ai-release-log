@@ -273,7 +273,7 @@ export function countryOptions(scope: Scope): Option[] {
 export function describe(f: Filters): string {
   const parts: string[] = [];
   if (f.lab.length > 0) parts.push(f.lab.map((id) => LAB_BY_ID.get(id)?.name ?? id).join(', '));
-  else parts.push(f.scope === 'all' ? 'All labs' : 'Frontier labs');
+  else parts.push(f.scope === 'all' ? 'All' : 'Frontier');
   if (f.model.length > 0) parts.push(f.model.map((v) => topicName('model', v)).join(', '));
   if (f.product.length > 0) parts.push(f.product.map((v) => topicName('product', v)).join(', '));
   if (f.weights.length > 0) parts.push(f.weights.map((v) => labelOf(WEIGHTS, v)).join(', '));

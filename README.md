@@ -4,7 +4,7 @@ Announcements from AI labs in one list, collected from the labs' own sites.
 
 The default view shows the twelve frontier labs: those whose best model
 scored highest on the Artificial Analysis Intelligence Index on the date
-given on the Labs page. "All labs" shows every lab the collector follows.
+given on the Labs page. "All" shows every lab the collector follows.
 
 ## Filters
 

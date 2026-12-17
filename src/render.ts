@@ -24,7 +24,7 @@ import {
   type WeightsChoice,
 } from './filter.ts';
 import { FEED_DAYS, FEED_MAX, FEED_MIN } from './feeds.ts';
-import { ALIASES, FRONTIER_NOTE, INDEX_DATE, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
+import { ALIASES, FRONTIER_NOTE, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME } from './site.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
@@ -236,8 +236,8 @@ function filterForm(f: Filters, counts: Counts, topics: TopicOptions, matched: n
 <div class="search">${SEARCH_ICON}<input type="search" id="q" name="q" value="${esc(f.q)}" placeholder="Search" aria-label="Search announcements" maxlength="80" autocomplete="off"></div>
 <button class="toggle" type="button" aria-expanded="false" aria-controls="facets">Filter${active > 0 ? `<span class="n">${active}</span>` : ''}</button>
 <fieldset class="scope"><legend class="sr-only">Labs shown</legend><ul>
-${radio('scope', 'frontier', `Frontier labs <span class="n">${frontier}</span>`, f.scope === 'frontier')}
-${radio('scope', 'all', `All labs <span class="n">${all}</span>`, f.scope === 'all')}
+${radio('scope', 'frontier', `Frontier <span class="n">${frontier}</span>`, f.scope === 'frontier')}
+${radio('scope', 'all', `All <span class="n">${all}</span>`, f.scope === 'all')}
 </ul></fieldset>
 <div id="facets">
 <div class="filter-head"><h2>Filter</h2>${reset}</div>
@@ -339,7 +339,7 @@ const OPENNESS: Record<Lab['openness'], string> = {
   none: 'No public models yet',
 };
 
-function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, number>): string {
+function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, number>, anchor: boolean): string {
   const sources = SOURCES.filter((s) => s.lab === lab.id);
   const n = counts.get(lab.id) ?? 0;
   const list = sources
@@ -360,7 +360,7 @@ function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, 
       : lab.news
         ? `<a class="tag caption" href="${esc(lab.news)}" ${ext}>News page</a>`
         : '';
-  return `<li id="${esc(lab.id)}">
+  return `<li${anchor ? ` id="${esc(lab.id)}"` : ''}>
 <h3 class="title"><a href="${esc(lab.homepage)}" ${ext}>${esc(lab.name)}</a></h3>
 <p class="summary">${esc(lab.focus)}</p>
 <ul class="tags">${facts.map((x) => `<li><span class="tag caption">${x}</span></li>`).join('')}${link ? `<li>${link}</li>` : ''}</ul>
@@ -371,18 +371,7 @@ export function renderLabs(states: Map<string, SourceState>, counts: Map<string,
   const byName = (a: Lab, b: Lab): number => a.name.localeCompare(b.name);
   const groups: { id: string; title: string; note: string; labs: Lab[] }[] = [
     { id: 'frontier', title: 'Frontier', note: FRONTIER_NOTE, labs: LABS.filter((l) => l.frontier).sort(byName) },
-    {
-      id: 'listed',
-      title: 'Other listed labs',
-      note: `Also on the <a href="https://artificialanalysis.ai/leaderboards/models" ${ext}>Artificial Analysis language model leaderboard</a> on ${longDay(INDEX_DATE)}.`,
-      labs: LABS.filter((l) => !l.frontier && l.listed).sort(byName),
-    },
-    {
-      id: 'added',
-      title: 'Added labs',
-      note: 'Active labs that train their own models and are missing from that leaderboard. Some appear on its image, video or speech leaderboards.',
-      labs: LABS.filter((l) => !l.listed).sort(byName),
-    },
+    { id: 'all', title: 'All', note: 'Every lab this site knows, the frontier labs included.', labs: [...LABS].sort(byName) },
   ];
   return shell({
     path: '/labs/',
@@ -398,7 +387,7 @@ ${groups
     (g) => `<section class="group" id="${g.id}">
 <h2>${g.title} <span class="n">${g.labs.length}</span></h2>
 <p>${g.note}</p>
-<ol class="lab-rows">${g.labs.map((l) => labRow(l, states, counts)).join('\n')}</ol>
+<ol class="lab-rows">${g.labs.map((l) => labRow(l, states, counts, g.id === 'all')).join('\n')}</ol>
 </section>`,
   )
   .join('\n')}
@@ -418,7 +407,7 @@ export function renderFeeds(entries: readonly Entry[]): string {
     main: `<div class="lead"><div><h1>Feeds</h1><p class="lede">Copy an address into any feed reader.</p></div></div>
 <div class="body">
 <section class="group"><h2>Views</h2>
-<ul class="urls">${line('Frontier labs', '')}${line('All labs', '?scope=all')}${line('New models from frontier labs', '?type=model')}${line('New models with open weights, all labs', '?scope=all&weights=open')}${line('Prices and limits, frontier labs', '?type=pricing')}${line('Retired models and features, frontier labs', '?stage=retired')}</ul></section>
+<ul class="urls">${line('Frontier', '')}${line('All', '?scope=all')}${line('New models, frontier', '?type=model')}${line('New models with open weights, all', '?scope=all&weights=open')}${line('Prices and limits, frontier', '?type=pricing')}${line('Retired models and features, frontier', '?stage=retired')}</ul></section>
 <section class="group"><h2>Any other view</h2>
 <p>Set the filters on the <a href="/">changelog</a>, then use the RSS or Atom link under them. The feed keeps those filters. To hear only about retirements that concern Claude Opus, for example, use <a href="/feed.xml?model=claude-opus&amp;stage=retired"><code>/feed.xml?model=claude-opus&amp;stage=retired</code></a>.</p></section>
 <section class="group"><h2>What a feed holds</h2>

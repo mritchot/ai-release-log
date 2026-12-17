@@ -100,6 +100,4 @@ export interface Lab {
   focus: string;
   /** One of the twelve labs in the default view. */
   frontier?: boolean;
-  /** Listed on the Artificial Analysis language model leaderboard. */
-  listed: boolean;
 }
