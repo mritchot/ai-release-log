@@ -286,7 +286,9 @@ function pixverseTable(body: string, source: Pick<Source, 'url' | 'page'>): RawI
 }
 
 /** Inworld's blocks. Text after the last closed one is left out. */
-const inworld = (body: string, source: Source): RawItem[] => mintlifyUpdates(body.slice(0, body.lastIndexOf('</Update>') + 9), source);
+const inworld = (body: string, source: Source): RawItem[] => 
+  // the page gives each update the id of its title, not of its date
+  mintlifyUpdates(body, source).map((i) => ({ ...i, url: i.url.replace(/#.*$/, `#${slug(i.title)}`) }));
 
 // --- sources ---
 
@@ -344,7 +346,7 @@ export const DATED: readonly Source[] = [
   { id: 'inworld-realtime', lab: 'inworld', name: 'Realtime API release notes', url: 'https://docs.inworld.ai/release-notes/realtime.md', page: 'https://docs.inworld.ai/release-notes/realtime', parse: inworld, type: 'api', hosts: ['docs.inworld.ai'], keep: has(/\(beta\)|generally available|deprecat|retire/i) },
   { id: 'hume-ai-decisions', lab: 'hume-ai', name: 'Audio Decisions API changelog', url: 'https://dev.hume.ai/audio-decisions/changelog.rss', page: 'https://dev.hume.ai/audio-decisions/changelog', parse: datedFeed(), type: 'api', hosts: ['dev.hume.ai'], keep: has(/launch|deprecat|retire|generally available|\bv\d/i) },
   { id: 'hume-ai-expression', lab: 'hume-ai', name: 'Expression Measurement API changelog', url: 'https://dev.hume.ai/expression-measurement/changelog.rss', page: 'https://dev.hume.ai/expression-measurement/changelog', parse: datedFeed(), type: 'api', hosts: ['dev.hume.ai'], keep: has(/launch|deprecat|retire|generally available|\bv\d/i) },
-  { id: 'fish-audio-changelog', lab: 'fish-audio', name: 'API changelog', url: 'https://docs.fish.audio/developer-guide/getting-started/changelog/rss.xml', page: 'https://docs.fish.audio/developer-guide/getting-started/changelog', parse: datedFeed(), type: 'api', hosts: ['docs.fish.audio'], keep: has(/general availability|\bRealtime\d|\bs\d[\w-]* is the default/i, /SDK/) },
+  { id: 'fish-audio-changelog', lab: 'fish-audio', name: 'API changelog', url: 'https://docs.fish.audio/developer-guide/getting-started/changelog/rss.xml', page: 'https://docs.fish.audio/developer-guide/getting-started/changelog', parse: (b, s) => datedFeed()(b, s).map((i) => (/[–—]/.test(i.title) ? { ...i, url: textAt(i.url.split('#')[0] ?? i.url, i.title) } : i)), type: 'api', hosts: ['docs.fish.audio'], keep: has(/general availability|\bRealtime\d|\bs\d[\w-]* is the default/i, /SDK/) },
   { id: 'smallest-ai-changelog', lab: 'smallest-ai', name: 'Model changelog', url: 'https://docs.smallest.ai/changelog/models.rss', page: 'https://docs.smallest.ai/changelog/models', parse: datedFeed({ name: (t) => t.replace(/`/g, '').replace(/ released, .*$/, ' released') }), type: 'api', hosts: ['docs.smallest.ai'], keep: has(/\b(?:Electron|Lightning|Hydra|Pulse) v?\d.*(?:released|on the API|preview)/i) },
   { id: 'sarvam-ai-changelog', lab: 'sarvam-ai', name: 'Changelog', url: 'https://docs.sarvam.ai/changelog.rss', page: 'https://docs.sarvam.ai/changelog', parse: datedFeed({ level: 2 }), type: 'api', hosts: ['docs.sarvam.ai'], keep: has(/^(?:Bulbul V\d (?:End of Life|for|Gen)|Saaras V\d (?:for|Gen)|Sarvam-\d+B|saaras:v\d is)|API Now Available$|^Document AI Launched|Pricing (?:Updated|for)|and Responses Are Gen/i, OTHERS) },
   { id: 'prime-intellect-changelog', lab: 'prime-intellect', name: 'Changelog', url: 'https://www.primeintellect.ai/changelog.md', page: 'https://www.primeintellect.ai/changelog', parse: datedMarkdown(), type: 'product', hosts: ['primeintellect.ai'], keep: has(/^Introducing |^Prime (?:Traces|Inference|Sandboxes|Agent, |Mega MoE:)|^[\w -]+ \(beta\)$|^Self-serve|^INTELLECT/) },

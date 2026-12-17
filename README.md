@@ -10,11 +10,18 @@ given on the Labs page. "All labs" shows every lab the collector follows.
 
 - **Model weights**: open weights can be downloaded; closed models run only
   on the lab's service or its partners'. "Weights not stated" shows model
-  releases whose source does not say. Other announcements carry a label only
-  when their title names a model.
-- **Lab**, **Type**, **Launch stage**, **Country** and **Date**.
+  releases whose source does not say. Only new models carry this label.
+- **Lab**: the frontier labs first, then the others by name.
+- **Model** and **Product**: every announcement about one model family or one
+  product, from its launch to its retirement.
+- **Type**: new model, apps and features, for developers, pricing and limits,
+  research, safety, security and policy, or company news.
+- **Kind of model**: text and multimodal, image, video, speech and music, or
+  other. Only new models carry this label.
+- **Launch stage**, **Country** and **Date**.
 - **Search** matches every word in the title, the summary and the lab name,
-  including former names such as xAI and Zhipu.
+  including former names such as xAI and Zhipu. Hyphens and spaces count as
+  the same.
 
 Choices in one group widen the list. Choices in different groups narrow it.
 The address of the page holds the filters.
@@ -26,9 +33,10 @@ string as the page:
 
     /feed.xml?scope=all&weights=open&type=model
     /atom.xml?lab=deepseek
+    /feed.xml?model=claude-opus&stage=retired
 
-A feed holds the last 14 days, with at least 60 announcements and at most 300.
-An address whose filter value is unknown returns an error.
+A feed holds the last 14 days, with at least 60 announcements and at most 1,000.
+An address with an unknown filter or value returns an error.
 
 ## Local development
 
@@ -36,25 +44,37 @@ Node 22.12 or later (`.nvmrc`).
 
     npm install
     npm run dev             # http://localhost:8790, with a local database
-    npm run collect:local   # read every source once
+    npm run collect:local   # read a third of the sources; run it three times
     npm run build           # type check and tests
     node scripts/try-sources.mjs [id ...] [--all]   # read sources, print items
 
 ## How it works
 
-Every 15 minutes the Worker reads the sources in `src/sources.ts`: feeds,
-changelogs, news pages and model lists that the labs publish.
+Every five minutes the Worker reads the third of the sources that has waited
+longest, so each source is read every 15 minutes. The sources are feeds,
+changelogs, news pages and model lists that the labs publish:
+
+| File | Holds |
+|---|---|
+| `src/sources.ts` | Sources for the larger labs, and the full list |
+| `src/sources/feeds.ts` | RSS and Atom feeds |
+| `src/sources/dated.ts` | Changelogs and release notes |
+| `src/sources/hubs.ts` | Hugging Face model lists |
+| `src/sources/pages-a.ts`, `pages-b.ts` | News pages without a feed |
+
 `src/classify.ts` sets the type, launch stage and weights from the title, the
-source's own labels and the summary. New announcements go into the database.
+source's own labels and the summary. `src/families.ts` lists the model
+families and products of each lab. New announcements go into the database.
 `src/filter.ts` merges one announcement found in several places. The Labs
 page shows when each source was last read and which ones fail.
 
-To add a lab, add it to `src/labs.ts`, add its sources to `src/sources.ts`,
-and run `scripts/try-sources.mjs` with the new id.
+To add a lab, add it to `src/labs.ts`, its sources to a file above and its
+model families to `src/families.ts`. Then run `scripts/try-sources.mjs` with
+the new source id.
 
 ## Hosting
 
-A Cloudflare Worker with a D1 database. One collection reads about 60
+A Cloudflare Worker with a D1 database. One run reads about 100
 addresses, which is more than the Workers Free plan allows, so the collector
 needs Workers Paid.
 

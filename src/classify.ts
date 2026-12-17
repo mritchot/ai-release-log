@@ -8,7 +8,7 @@ const OPEN =
 
 /** Products and families offered only through the lab's own service. */
 const CLOSED =
-  /\b(?:claude (?:fable|opus|sonnet|haiku|mythos)|gpt-\d|gpt-(?:realtime|image|audio|live|transcribe)|sora \d|o[1-9](?:-mini|-pro)?\b|gemini(?: [a-z]+){0,2} \d|veo|imagen|lyria|nano banana|muse (?:wonder|spark|ember|image|video)|grok(?: (?:voice|imagine|build|transcribe)){0,2}[ -]\d|images \d|imagine (?:image|video|voice) \d|gemini titanium|genie \d|nova(?: \d| act| sonic| lite| pro| micro| premier| omni| canvas| reel)|titan|step 5|step-5|stepaudio|speech-\d|hailuo|qwen[\w.]*[- ](?:max|plus|turbo|flash)|qwen-image-(?:3|[\d.]+-(?:pro|max|plus))|qwen-audio|qwen[\d.]*-(?:livetranslate|svg)|happywan|happyoyster|wan ?3)/i;
+  /\b(?:claude (?:fable|opus|sonnet|haiku|mythos)|gpt-\d|gpt-(?:realtime|image|audio|live|transcribe)|gpt (?:live )?transcribe|sora \d|o[1-9](?:-mini|-pro)?\b|gpt-rosalind|gemini omni|gemini(?: [a-z]+){0,2} \d|veo|imagen|lyria|nano banana|muse (?:wonder|spark|ember|image|video)|grok(?: (?:voice|imagine|build|transcribe)){0,2}[ -]\d|images \d|imagine (?:image|video|voice) \d|gemini titanium|genie \d|nova(?: \d| act| sonic| lite| pro| micro| premier| omni| canvas| reel)|titan|step 5|step-5|stepaudio|speech-\d|hailuo|qwen[\w.]*[- ](?:omni[- ])?(?:max|plus|turbo|flash)|qwen-image-(?:3|[\d.]+-(?:pro|max|plus))|qwen-audio|qwen[\d.]*-(?:livetranslate|svg)|happywan|happyoyster|wan ?3)/i;
 
 /** Announced with open weights that are not out yet. Once the weights are on
  *  Hugging Face, `resolve` marks the model open whatever this says. */
@@ -18,18 +18,18 @@ const OPEN_EXACT = /\b(?:qwen3\.8-max(?!-)|qwen3\.8-flash-next|minimax music[- ]
 const SAYS_OPEN = /\bopen[- ](?:weights?|sourc\w+|models?)\b|\bweights (?:are|now) (?:available|open)\b|hugging ?face|开源/i;
 
 /** Labs with one answer for every model they have released. */
-const LAB_WEIGHTS: Record<string, Weights> = { anthropic: 'closed', deepseek: 'open', elevenlabs: 'closed' };
+const LAB_WEIGHTS: Record<string, Weights> = { anthropic: 'closed', deepseek: 'open', elevenlabs: 'closed', decart: 'closed' };
 
 /** The labs whose models OPEN and CLOSED name. */
-const NAMED_LABS = new Set(['anthropic', 'openai', 'google', 'meta', 'minimax', 'kimi', 'alibaba', 'zai', 'deepseek', 'stepfun', 'amazon', 'spacexsi', 'ai2', 'cohere', 'elevenlabs', 'inclusionai', 'microsoft', 'mistral', 'nvidia', 'reflection', 'tencent', 'thinking-machines', 'xiaomi']);
+const NAMED_LABS = new Set(['anthropic', 'openai', 'google', 'meta', 'minimax', 'kimi', 'alibaba', 'zai', 'decart', 'deepseek', 'stepfun', 'amazon', 'spacexsi', 'ai2', 'cohere', 'elevenlabs', 'inclusionai', 'microsoft', 'mistral', 'nvidia', 'reflection', 'tencent', 'thinking-machines', 'xiaomi']);
 
-const RETIRED = /\b(?:deprecat\w*|retir(?:e|ed|es|ing|ement)|sunset\w*|shut(?:ting)? ?down|discontinu\w*|end of (?:life|support)|no longer (?:available|supported)|(?:has|have) been removed|removal$)\b|下线/i;
+const RETIRED = /\b(?:deprecat\w*|retir(?:e|ed|es|ing|ement)|sunset\w*|shut(?:ting)? ?down|discontinu\w*|end of (?:life|support)|no longer (?:available|supported)|(?:has|have) been removed|[’']ve removed|remov(?:al|ed)$)\b|下线/i;
 const PREVIEW = /\b(?:(?:public|private|limited|open|closed|research|early|developer|experimental)[- ](?:preview|beta)|(?:private|limited|early|developer) access|in (?:preview|beta)|preview(?:ing)?|beta)\b/i;
 const OUT = /\b(?:out of|leaves|leaving|exits) (?:[a-z]+ )?(?:beta|preview)\b/i;
 const GA = /\b(?:general(?:ly)? availab(?:le|ility)|GA\b|now available|available (?:now|today)|out of (?:beta|preview))/i;
 
 const MODEL_NAME =
-  /\b(?:claude (?:fable|opus|sonnet|haiku|mythos)(?: [\d.]+)?|gemini titanium|(?:chatgpt )?images \d[\d.]*|imagine (?:image|video|voice) \d[\d.]*|gpt-(?:\d[\w.]*|oss|live|image|realtime|transcribe|audio)[\w.-]*|o\d(?:-\w+)?|gemini(?: [a-z]+){0,2}[ -]\d[\w.]*|gemini omni(?: flash)?|\w*gemma\b|magenta|timesfm|veo|imagen|lyria|nano banana(?: \d)?(?: (?:lite|pro))?|muse (?:wonder|spark|ember|glimmer|image|video)(?: [\d.]+)?|llama|minimax[- ](?:[mh]\d|speech|music|hailuo)[\w.-]*|genie \d|alphagenome \d|weathernext \d|hailuo|speech-\d|music-\d|kimi[- ]k\d\S*|qwen[\d.]+\S*|qw[qe]\S*|qwen-[\w-]+[\d.]*|happywan\S*|qwen\b(?= ?\d)|wan ?\d[\w.]*|glm-\S+|cog(?:view|video|agent|vlm)\w*|deepseek[- ](?:v|r)\S+|step[- ]?\d[\w.]*|stepaudio|nova(?: \d| act| sonic| lite| pro| micro| premier| omni| canvas| reel)|ergo|grok(?: (?:voice|imagine|build|transcribe|image|video)){0,2}[ -]\d[\w.]*|chronos-\d|mitra-v\d|olmo\w* ?\d|molmo ?\d|mistral \w+ \d|(?:(?:magi|code|dev|lean|robo|shield|time|lid)s|(?:vox|pix))tral(?: \d[\d.]*)?|cohere (?:transcribe|parse|embed|rerank)|(?:embed|rerank) \d[\d.]*|north small|command [ar]\b|nemotron)\b/i;
+  /\b(?:claude (?:fable|opus|sonnet|haiku|mythos)(?: [\d.]+)?|gemini titanium|(?:chatgpt )?images \d[\d.]*|imagine (?:image|video|voice) \d[\d.]*|gpt-(?:\d[\w.]*|oss|live|image|realtime|transcribe|audio)[\w.-]*|gpt (?:live )?transcribe|o\d(?:-\w+)?|gemini(?: [a-z]+){0,2}[ -]\d[\w.]*|gemini omni(?: flash)?|\w*gemma\b|magenta|timesfm|veo|imagen|lyria|nano banana(?: \d)?(?: (?:lite|pro))?|muse (?:wonder|spark|ember|glimmer|image|video)(?: [\d.]+)?|llama|minimax[- ](?:[mh]\d|speech|music|hailuo)[\w.-]*|genie \d|alphagenome \d|weathernext \d|hailuo|speech-\d|music-\d|kimi[- ]k\d\S*|qwen[\d.]+\S*|qw[qe]\S*|qwen-[\w-]+[\d.]*|happywan\S*|qwen\b(?= ?\d)|wan ?\d[\w.]*|glm-\S+|cog(?:view|video|agent|vlm)\w*|deepseek[- ](?:v|r)\S+|step[- ]?\d[\w.]*|stepaudio|nova(?: \d| act| sonic| lite| pro| micro| premier| omni| canvas| reel)|ergo|grok(?: (?:voice|imagine|build|transcribe|image|video)){0,2}[ -]\d[\w.]*|chronos-\d|mitra-v\d|olmo\w* ?\d|molmo ?\d|mistral \w+ \d|(?:(?:magi|code|dev|lean|robo|shield|time|lid)s|(?:vox|pix))tral(?: \d[\d.]*)?|cohere (?:transcribe|parse|embed|rerank)|(?:embed|rerank|parse|transcribe) \d[\d.]*|north small|command [ar]\b|nemotron)\b/i;
 const RELEASE = /\b(?:introduc\w+|announc\w+|launch\w*|releas\w+|meet|unveil\w*|debut\w*|new model|now available|is here|available (?:now|today|in)|official(?:ly)? releas\w+|general(?:ly)? availab\w+|open[- ]sources?|preview\w*)\b|发布|推出|开源|上线|発表|提供開始|公開|공개|출시/i;
 
 /** Someone else's platform, so the news is where to find the model. */
@@ -38,18 +38,23 @@ const PLATFORM = /\b(?:on|in|to|from) (?:microsoft|aws|the eu\b|azure|foundry|am
 /** News about a model that is already out. */
 const UPKEEP = /\bpric(?:e|es|ing)\b|\b(?:rate|usage) limits?\b|\bservice tier\b|\bunder the hood\b|\b(?:ultra)?fast mode\b|\brouting\b|\badds\b|\b(?:API|language) support\b|\boutput formats?\b|\btraining code\b/i;
 /** What something costs, or how much of it a plan includes. */
-const PRICING = /\bcosts? (?:\$|\d+%|half)|\bpric(?:ing|es?)\b(?![- ]performance)|\b(?:rate|usage|ramp|spend\w*) limits?\b|\busage tiers?\b|\bservice tiers?\b|\bAPI credits\b|\b(?:new|changes? to|updates? to|cheaper|annual|monthly) (?:[\w-]+ )?(?:subscriptions?|plans?|seats)\b|\bmore (?:[\w-]+ ){0,2}usage\b/i;
+const PRICING = /\bcosts? (?:\$|\d+%|half)|\bpric(?:ing|es?)\b(?![- ]performance)|\b(?:rate|usage|ramp|spend\w*) limits?\b|\busage tiers?\b|\bservice tiers?\b|\bAPI credits\b|\b(?:new|changes? to|updates? to|cheaper|annual|monthly) (?:[\w-]+ )?(?:subscriptions?|plans?|seats)\b|\bmore (?:[\w-]+ ){0,3}usage\b|\bpay as you go\b|\bnew billing\b|\bPro \d{3}\b/i;
+/** A tool for models, or news about models that are already out. */
+const AROUND = /\b(?:harness|markup language|community|puts? it to work)\b|\bbrings\b.*\bmodels to\b/i;
 /** The opening words of a launch whose model this file does not know. */
 const OUR_MODEL = /\b(?:our|a) (?:new|first|latest|next|most capable|flagship)(?:[- ][\w-]+){0,5} model\b/i;
 
-const SAFETY = /\b(?:safety|safeguards?|alignment|misuse|red[- ]team\w*|system card|model card|threat|cyber(?:security)?|biosecurity|responsible scaling|preparedness|frontier (?:safety|compliance)|child safety|election|policy|regulat\w+|governance|transparency|welfare)\b/i;
+/** A title that says a model is new without naming it. */
+const NEW_MODEL = /^(?:our |the world[’']s )?(?:new|first) (?:default )?(?:[\w-]+ ){1,3}model\b|\bopen[- ]sources? (?:[\w-]+ ){0,4}model\b/i;
+
+const SAFETY = /\b(?:safety|safeguards?|alignment|misuse|red[- ]team\w*|system card|model card|threat|cyber(?:security)?|biosecurity|responsible scaling|responsibly|preparedness|frontier (?:safety|compliance)|child safety|election|policy|regulat\w+|governance|transparency|welfare)\b/i;
 const RESEARCH = /\b(?:research|paper|study|benchmark|evaluat\w+|interpretab\w+|technical report|theorem|proof|arxiv|dataset|science|scientif\w+)\b/i;
 /** A summary that reports the lab's own study. */
 const STUDY = /\b(?:new|our) (?:[\w-]+ )?(?:research|analysis|study|survey)\b|\bresearch (?:reveals|shows|estimates|finds)\b|\bdata shows\b/i;
 const COMPANY = /\b(?:partner(?:s|ship|ing)?|acqui\w+|fund(?:ing|raise)|series [a-h]\b|invest\w*|appoint(?:s|ed)?|joins? (?:as|the board)|board of|office|hiring|headquarters|quarter\w*|results|ipo|public offering|roadshow|donat\w+|openai for (?:countries|chile|germany|greece|australia|ireland|india|korea|norway|argentina)|data cent(?:er|re)s?|gigawatts?|compute (?:deal|agreement)|collaborat(?:ion|ing)|agreement|expand\w*|memorandum)\b/i;
 
 /** News about another company, whatever else the text mentions. */
-const DEAL = /\b(?:partners? with|partnering with|partnership|collaborates? with|acquires?|is acquiring|to acquire|raises? (?:an? )?(?:\$|€|£|series)|series [a-h]\b|(?:is|are) joining)\b/i;
+const DEAL = /\b(?:partners? with|partnering with|partnership|collaborates? with|acquires?|is acquiring|to acquire|raises? (?:an? )?(?:\$|€|£|series)|series [a-h]\b|(?:is|are) joining|joins? forces|our work with)\b|\$\d+(?:\.\d+)?[MB] commitment\b/i;
 const JOINS = /\bjoins \p{Lu}/u;
 
 const TAG_TYPE: Record<string, EntryType> = {
@@ -82,13 +87,13 @@ function typeOf(item: RawItem, source: Source): EntryType {
   const name = nameIn(source.lab, t);
   const retired = RETIRED.test(t);
   if (/\btechnical report\b/i.test(t)) return 'research';
-  if (!retired && (source.type === 'api' || source.type === 'product' || name) && PRICING.test(t)) return 'pricing';
+  if (!retired && (source.type === 'api' || source.type === 'product' || name || /\blower (?:prices|pricing)\b/i.test(t)) && PRICING.test(t)) return 'pricing';
   if (!name && (DEAL.test(t) || JOINS.test(t))) return 'company';
-  if (name && !retired && !UPKEEP.test(t)) {
+  if (name && !retired && !UPKEEP.test(t) && !AROUND.test(t)) {
     if (PLATFORM.test(t) && source.lab !== 'amazon') return 'api';
     // "Claude Mythos 5 is now available in Claude Security"
     if (/\bnow available (?:in|on)\b/i.test(t)) return source.type === 'api' ? 'api' : 'product';
-    const before = t.slice(0, name.index);
+    const before = t.slice(0, name.index).replace(LAB_BY_ID.get(source.lab)?.name ?? '', '');
     const after = t.slice(name.index + name.name.length);
     // "Aleph 2.0 Is Now in Figma Weave", "Higgs Realtime in Pipecat"
     if (before.trim() === '' && /^(?: is)?(?: now)? (?:in|on) (?!chatgpt|codex|the api|(?:[a-z]+ )?(?:preview|beta)|general)[a-z]/i.test(after)) return source.type === 'api' ? 'api' : 'product';
@@ -98,9 +103,14 @@ function typeOf(item: RawItem, source: Source): EntryType {
     if (two && [two[1], two[2]].every((half) => bare(source.lab, half ?? ''))) return 'model';
     // "Muse Ember 1.1", "GPT-6.3 Astra: ...", "Introducing Claude Opus 5"
     if (extra <= 2) return 'model';
+    // "Gemini Decision 1 and the Decisions API", "Released Gemini Decision 1 ..."
+    if (before.trim() === '' && /\d/.test(name.name) && /^(?:released|introducing|we[’']re rolling out) /i.test(item.summary) && item.summary.replace(/^(?:released|introducing|we[’']re rolling out) /i, '').startsWith(name.name)) return 'model';
+    // "Muse Wonder: A Frontier Model For ..."
+    if (before.trim() === '' && /^[:：] (?:an?|our|the)\b.{0,40}\bmodel\b/i.test(after)) return 'model';
+    if (before.trim() === '' && /^(?: [A-Z][\w.]*)? and [A-Z][\w.]*$/.test(after)) return 'model';
     // in a research feed a name without a version is often a subject: "AlphaFold Kinome: ..."
     const versioned = /\d/.test(t.split(/[:：]/)[0] ?? '') || (source.type !== 'research' && !item.tags.some((tag) => TAG_TYPE[tag] === 'safety'));
-    if (before.trim() === '' && versioned && /^(?: [\w.-]+){0,2}[:：]/.test(after)) return 'model';
+    if (before.trim() === '' && versioned && /^(?: [\w.-]+){0,2}(?:[:：]| [—–] )/.test(after)) return 'model';
     // "GPT-6.2 Astra and Sol in ChatGPT Work and Codex"
     if (before.trim() === '' && /^(?: [A-Z][\w.]*)?(?: and [A-Z][\w.]*)? in (?:ChatGPT|Codex|the API)\b/.test(after)) return 'model';
     if (before.trim() === '' && /^(?: [\w.-]+)?,? (?:brings|lets|arrives|accelerates|says hello|is (?:here|now|out|available))\b/i.test(after)) return 'model';
@@ -111,16 +121,18 @@ function typeOf(item: RawItem, source: Source): EntryType {
     if (source.type !== 'api' && /\d/.test(name.name) && !/\b(?:behind|how|why)\b/i.test(before) && /\b(?:introduc|announc|releas|launch|unveil)\w*\b.{0,60}$/i.test(item.summary.slice(0, Math.max(0, item.summary.indexOf(name.name))).slice(0, 120))) return 'model';
   }
   if (!name && !retired && OPENING.test(t) && (OUR_MODEL.test(t) || OUR_MODEL.test(item.summary.slice(0, 160)) )) return 'model';
-  if (source.type === 'model') return retired ? 'api' : 'model';
+  if (!name && !retired && (NEW_MODEL.test(t) || (item.summary.startsWith(`${t} is `) && /^(?:an?|our) new (?:[\w-]+ ){0,3}models?\b/i.test(item.summary.slice(t.length + 4))))) return 'model';
+  if (source.type === 'model') return retired ? 'api' : AROUND.test(t) ? 'product' : 'model';
   // the lab's own name says nothing: "LG AI Research"
   const about = t.replace(LAB_BY_ID.get(source.lab)?.name ?? '', ' ');
-  if (!retired && source.type !== 'api' && !/\b(?:harness|API|SDK|app)\b/.test(t) && item.tags.some((tag) => TAG_TYPE[tag] === 'model') && !item.tags.some((tag) => TAG_TYPE[tag] === 'safety')) return 'model';
+  if (!retired && source.type !== 'api' && !/\b(?:[Hh]arness|API|SDK|app)\b/.test(t) && item.tags.some((tag) => TAG_TYPE[tag] === 'model') && !item.tags.some((tag) => TAG_TYPE[tag] === 'safety')) return 'model';
   if (SAFETY.test(about) && source.type !== 'api' && !item.tags.includes('api_platform')) return 'safety';
   for (const tag of item.tags) {
     const mapped = TAG_TYPE[tag];
     if (mapped && mapped !== 'company' && mapped !== 'model') return mapped;
   }
   if (source.type === 'api' || source.type === 'safety') return source.type;
+  if (/\bbenchmark$|\baccording to new data\b|\bwe learned from\b/i.test(t)) return 'research';
   if (source.type !== 'product' && RESEARCH.test(about)) return 'research';
   if (source.type === 'company' && STUDY.test(item.summary)) return 'research';
   if (source.type !== 'product' && COMPANY.test(t)) return 'company';
@@ -139,6 +151,7 @@ function stageOf(item: RawItem): Stage | null {
   }
   if (RETIRED.test(item.title)) return 'retired';
   if (PREVIEW.test(item.title)) return 'preview';
+  if (/\bofficial release\b/i.test(item.title)) return 'ga';
   if (GA.test(item.title)) return 'ga';
   if (OUT.test(lead)) return 'ga';
   // a feature of the thing, or the thing it comes before, is not the thing

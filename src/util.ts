@@ -34,13 +34,26 @@ export const hyphens = (s: string): string => s.replace(/[\u2010-\u2012]/g, '-')
  *  limit keeps a broken page from holding up the collector. */
 const MAX_TEXT = 20_000;
 
+/** The text without each stretch from `open` to `close`. Stops at the first
+ *  one that never closes, so a broken page cannot make this slow. */
+export function drop(text: string, open: RegExp, close: RegExp, by = ''): string {
+  let out = '';
+  let at = 0;
+  const from = new RegExp(open.source, `${open.flags.replace('g', '')}g`);
+  const to = new RegExp(close.source, `${close.flags.replace('g', '')}g`);
+  for (let m = from.exec(text); m; m = from.exec(text)) {
+    to.lastIndex = from.lastIndex;
+    if (!to.exec(text)) break;
+    out += text.slice(at, m.index) + by;
+    at = from.lastIndex = to.lastIndex;
+  }
+  return out + text.slice(at);
+}
+
 /** HTML or Markdown source as one line of plain text. */
 export function plain(html: string): string {
   return hyphens(decodeEntities(
-    html
-      .slice(0, MAX_TEXT)
-      .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-      .replace(/<!--[\s\S]*?-->/g, '')
+    drop(drop(drop(html.slice(0, MAX_TEXT), /<script\b/i, /<\/script\s*>/i, ' '), /<style\b/i, /<\/style\s*>/i, ' '), /<!--/, /-->/)
       // marks inside a word leave no space behind
       .replace(/<\/?(?:wbr|b|strong|em|i|u|mark|code|sub|sup)(?:\s[^<>]*)?\/?>/gi, '')
       .replace(/<\/?[a-z][^<>]*>/gi, ' '),

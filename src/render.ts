@@ -23,8 +23,8 @@ import {
   type TopicOptions,
   type WeightsChoice,
 } from './filter.ts';
-import { FEED_DAYS, FEED_MIN } from './feeds.ts';
-import { FRONTIER_NOTE, INDEX_DATE, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
+import { FEED_DAYS, FEED_MAX, FEED_MIN } from './feeds.ts';
+import { ALIASES, FRONTIER_NOTE, INDEX_DATE, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME } from './site.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
@@ -189,7 +189,8 @@ function checks(g: Group, f: Filters, counts: Counts): string {
     const n = counts[g.facet].get(o.value) ?? 0;
     const on = chosen.includes(o.value);
     const m = g.facet === 'weights' ? mark(o.value as WeightsChoice) : '';
-    return `<li><label${n === 0 && !on ? ' class="none"' : ''}><input type="checkbox" name="${g.facet}" value="${esc(o.value)}"${on ? ' checked' : ''}${isFrontier(g.facet, o.value) ? ' data-frontier' : ''}><span class="opt">${m}${esc(o.label)}</span><span class="n">${fmt(n)}</span></label></li>`;
+    const also = g.facet === 'lab' && ALIASES[o.value] ? ` data-also="${esc(ALIASES[o.value] ?? '')}"` : '';
+    return `<li${also}><label${n === 0 && !on ? ' class="none"' : ''}><input type="checkbox" name="${g.facet}" value="${esc(o.value)}"${on ? ' checked' : ''}${isFrontier(g.facet, o.value) ? ' data-frontier' : ''}><span class="opt">${m}${esc(o.label)}</span><span class="n">${fmt(n)}</span></label></li>`;
   };
   // a chosen value stays in the form when the group does not offer it
   const missing = chosen.filter((v) => !g.options.some((o) => o.value === v)).map((v) => ({ value: v, label: nameOf[g.facet](v) }));
@@ -202,7 +203,7 @@ function checks(g: Group, f: Filters, counts: Counts): string {
 </details>`
     : '';
   const what = g.label.toLowerCase();
-  const find = g.options.length >= FIND_FROM ? `<input class="find" type="search" data-find="${g.facet}" placeholder="Find a ${what}" aria-label="Find a ${what}" autocomplete="off">` : '';
+  const find = g.options.length >= FIND_FROM ? `<input class="find" type="search" data-find="${g.facet}" placeholder="Find a ${what}" aria-label="Find a ${what}" autocomplete="off"><p class="none-found caption" role="status"></p>` : '';
   return `<details class="facet" data-facet="${g.facet}"${g.open || chosen.length > 0 ? ' open' : ''}>
 <summary class="caption">${g.label}${chosen.length > 0 ? `<span class="n">${chosen.length}</span>` : ''}</summary>
 ${g.hint ? `<p class="hint caption">${g.hint}</p>` : ''}${find}<ul>${[...missing, ...g.options.slice(0, split)].map(option).join('')}</ul>${more}
@@ -257,14 +258,22 @@ ${PERIODS.map((p) => radio('days', String(p.value), p.label, f.days === p.value)
 </form>`;
 }
 
+/** Filters that get a chip of their own. Each chip's link repeats them all. */
+const MAX_CHIPS = 20;
+
 function chips(f: Filters): string {
   const out: string[] = [];
+  let left = 0;
   const chip = (label: string, next: Filters): void => {
     out.push(`<li><a class="chip tag caption" href="/${esc(toQuery(next))}" aria-label="Remove filter: ${esc(label)}">${esc(label)}<span class="x" aria-hidden="true"></span></a></li>`);
   };
   for (const facet of FACETS) {
-    for (const v of f[facet]) chip(nameOf[facet](v), without(f, facet, v));
+    for (const v of f[facet]) {
+      if (out.length < MAX_CHIPS) chip(nameOf[facet](v), without(f, facet, v));
+      else left += 1;
+    }
   }
+  if (left > 0) out.push(`<li><span class="tag caption">${fmt(left)} more</span></li>`);
   if (f.days) chip(labelOf(PERIODS, f.days), { ...f, days: null });
   if (f.q) chip(`“${f.q}”`, { ...f, q: '' });
   if (out.length === 0) return '';
@@ -309,7 +318,7 @@ ${g.entries.map((e) => row(e, f.scope)).join('\n')}
     // one indexable page; each filter combination is a view of it
     noindex: !isDefault,
     main: `<div class="lead">
-<div><h1>Changelog</h1><p class="lede">What the AI labs announced, from their own sites.</p></div>
+<div><h1>Changelog</h1><p class="lede">${checked ? `Sources last checked <time datetime="${new Date(checked * 1000).toISOString()}">${longDay(checked)}, ${clock(checked)}</time>` : 'Sources not checked yet'}</p></div>
 ${filterForm(f, counts, topics, matches.length)}
 </div>
 <div class="body">
@@ -318,7 +327,6 @@ ${filterForm(f, counts, topics, matches.length)}
 ${active ? `<div class="active"><p class="caption">${count}</p>${active}</div>` : ''}
 ${matches.length > 0 ? list : empty}
 ${more > 0 && show >= MAX_SHOW ? `<p class="more">${fmt(more)} older announcements are not shown. Choose a lab, a model or a type to reach them.</p>` : more > 0 ? `<p class="more"><a class="button" href="/${esc(toQuery(f, { show: String(show + PAGE) }))}#e-${esc(nextId ?? '')}">Show ${fmt(Math.min(PAGE, more))} more</a></p>` : ''}
-<p class="checked caption">${checked ? `Sources last checked <time datetime="${new Date(checked * 1000).toISOString()}">${longDay(checked)}, ${clock(checked)}</time>. Dates are in UTC.` : 'Sources not checked yet.'}</p>
 </div>
 </div>`,
   });
@@ -337,7 +345,7 @@ function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, 
   const list = sources
     .map((s) => {
       const st = states.get(s.id);
-      const state = !st ? 'Not checked yet' : st.ok ? `Checked ${clock(st.checked)}` : `Failing since ${st.lastOk ? longDay(st.lastOk) : 'the first check'}`;
+      const state = !st ? 'Not checked yet' : st.ok ? `Checked ${shortDay(st.lastOk ?? st.checked)}, ${clock(st.lastOk ?? st.checked)}` : `Failing since ${st.lastOk ? longDay(st.lastOk) : 'the first check'}`;
       return `<li><a href="${esc(s.page ?? s.url)}" ${ext}>${esc(s.name)}</a><span${st && !st.ok ? ' class="bad"' : ''}>${state}</span></li>`;
     })
     .join('');
@@ -410,11 +418,11 @@ export function renderFeeds(entries: readonly Entry[]): string {
     main: `<div class="lead"><div><h1>Feeds</h1><p class="lede">Copy an address into any feed reader.</p></div></div>
 <div class="body">
 <section class="group"><h2>Views</h2>
-<ul class="urls">${line('Frontier labs', '')}${line('All labs', '?scope=all')}${line('New models from frontier labs', '?type=model')}${line('New models with open weights, all labs', '?scope=all&weights=open')}${line('Prices and limits', '?type=pricing')}${line('Models being retired', '?stage=retired')}</ul></section>
+<ul class="urls">${line('Frontier labs', '')}${line('All labs', '?scope=all')}${line('New models from frontier labs', '?type=model')}${line('New models with open weights, all labs', '?scope=all&weights=open')}${line('Prices and limits, frontier labs', '?type=pricing')}${line('Retired models and features, frontier labs', '?stage=retired')}</ul></section>
 <section class="group"><h2>Any other view</h2>
-<p>Set the filters on the <a href="/">changelog</a>, then use the RSS or Atom link under them. The feed keeps those filters. To hear only when a Claude Opus model is being retired, for example, use <a href="/feed.xml?model=claude-opus&amp;stage=retired"><code>/feed.xml?model=claude-opus&amp;stage=retired</code></a>.</p></section>
+<p>Set the filters on the <a href="/">changelog</a>, then use the RSS or Atom link under them. The feed keeps those filters. To hear only about retirements that concern Claude Opus, for example, use <a href="/feed.xml?model=claude-opus&amp;stage=retired"><code>/feed.xml?model=claude-opus&amp;stage=retired</code></a>.</p></section>
 <section class="group"><h2>What a feed holds</h2>
-<p>The last ${FEED_DAYS} days, and never fewer than the ${FEED_MIN} newest announcements when that many exist. Sources are checked every 15 minutes.</p></section>
+<p>The last ${FEED_DAYS} days, and never fewer than the ${FEED_MIN} newest announcements when that many exist, and at most ${fmt(FEED_MAX)}. Sources are checked every 15 minutes.</p></section>
 ${families.length > 0 ? `<section class="group"><h2>One model family</h2>
 <ul class="urls">${families.slice().sort((a, b) => a.label.localeCompare(b.label)).map((m) => line(esc(m.label), `?model=${m.value}`)).join('')}</ul></section>
 ` : ''}<section class="group"><h2>One lab</h2>
@@ -442,7 +450,7 @@ ${mail('lab or source', 'Email a suggestion')}</section>
 <p>Write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
 <ul class="links"><li><a href="https://ritchot.me/" ${ext}>ritchot.me</a></li><li><a href="https://github.com/mritchot" ${ext}>GitHub</a></li><li><a href="https://www.linkedin.com/in/mritchot" ${ext}>LinkedIn</a></li><li><a href="https://x.com/MichaelRitchot" ${ext}>X</a></li></ul></section>
 <section class="group"><h2>About this site</h2>
-<p>The site is independent and has no connection to the labs it lists. No lab can pay for a listing, a label or a place in the default view. Titles and summaries come from each lab’s own page, which every entry links to.</p>
+<p>The site is independent and has no connection to the labs it lists. No lab can pay for a listing, a label or a place in the default view. Titles and summaries come from each lab’s own page, which every entry links to. For model weights on a lab’s Hugging Face page, this site writes the title and summary from the model’s listing.</p>
 <p>It has no accounts, cookies, ads or analytics.</p></section>
 </div>`,
   });

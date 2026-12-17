@@ -51,6 +51,8 @@
   /* the address the list now shows, and whether the last step was typing */
   var shown = location.pathname + location.search;
   var typing = false;
+  /* whether Back or Forward started the request under way */
+  var moving = false;
 
   /* the form as the shortest query string */
   function address() {
@@ -63,15 +65,25 @@
     return '/' + (q ? '?' + q : '');
   }
 
+  function plain(s) {
+    return s.toLowerCase().replace(/[-_.\s]+/g, ' ').trim();
+  }
+
   /* show only the options of a group whose names hold the typed text */
   function find(input) {
-    var text = input.value.trim().toLowerCase();
+    var text = plain(input.value);
     var group = input.closest('.facet');
     var rest = group.querySelector('.rest');
+    var found = 0;
     group.querySelectorAll('li').forEach(function (li) {
-      li.hidden = text !== '' && li.querySelector('.opt').textContent.toLowerCase().indexOf(text) < 0;
+      li.hidden = text !== '' && plain(li.querySelector('.opt').textContent + ' ' + (li.dataset.also || '')).indexOf(text) < 0;
+      if (!li.hidden) found += 1;
     });
-    if (rest && text) rest.open = true;
+    group.querySelector('.none-found').textContent = found ? '' : 'No match';
+    if (rest) {
+      if (text) rest.open = true;
+      rest.querySelector('summary').hidden = text !== '';
+    }
   }
 
   function openPanels() {
@@ -134,6 +146,7 @@
   function go(url, step) {
     if (pending) pending.abort();
     var request = (pending = new AbortController());
+    moving = !step;
     document.getElementById('results').setAttribute('aria-busy', 'true');
     return fetch(url, { signal: request.signal })
       .then(function (r) {
@@ -144,6 +157,7 @@
         var doc = new DOMParser().parseFromString(html, 'text/html');
         if (!swap(doc, openPanels())) throw new Error('unexpected page');
         shown = url.split('#')[0];
+        moving = false;
         if (step) history[step + 'State'](null, '', url);
         return true;
       })
@@ -198,7 +212,10 @@
     if (t) t.setAttribute('aria-expanded', t.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
     if (e.target.closest('.done')) {
       form.querySelector('.toggle').setAttribute('aria-expanded', 'false');
-      document.getElementById('results').scrollIntoView({ block: 'start' });
+      var list = document.getElementById('results');
+      list.scrollIntoView({ block: 'start' });
+      list.tabIndex = -1;
+      list.focus({ preventScroll: true });
     }
     var copy = e.target.closest('.copy');
     if (copy && navigator.clipboard) {
@@ -237,7 +254,16 @@
 
   window.addEventListener('popstate', function () {
     /* a jump within the page, such as the skip link, changes nothing here */
-    if (location.pathname + location.search === shown) return;
+    if (location.pathname + location.search === shown) {
+      if (moving) {
+        pending.abort();
+        moving = false;
+        document.getElementById('results').removeAttribute('aria-busy');
+      }
+      return;
+    }
+    clearTimeout(timer);
+    typing = false;
     go(location.pathname + location.search, '').then(function () {
       var q = new URLSearchParams(location.search).get('q') || '';
       form.elements.namedItem('q').value = q;

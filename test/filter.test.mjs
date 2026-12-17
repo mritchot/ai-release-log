@@ -119,7 +119,9 @@ test('feeds refuse a facet with no known value', () => {
   const wrong = (q) => unknownFilter(new URLSearchParams(q));
   assert.equal(wrong('lab=xai'), 'lab');
   assert.equal(wrong('lab=OpenAI&country=cn'), null);
-  assert.equal(wrong('lab=openai,xai'), null);
+  assert.equal(wrong('lab=openai,xai'), 'lab');
+  assert.equal(wrong('scope=frontier&lab=mistral'), 'lab');
+  assert.equal(wrong('lab=openai&show=80'), null);
   assert.equal(wrong('weights='), null);
   assert.equal(wrong('models=claude-opus'), 'models');
   assert.equal(wrong('model=claude-opus&stage=retired&utm_source=x'), null);
@@ -260,4 +262,14 @@ test('variants uploaded on one day are one release that lists them', () => {
   const r = resolve([up('Heron 1.0 m'), up('Heron 1.0 s'), up('Heron 1.0'), up('Egret 2 Turbo'), up('Egret 2')]);
   assert.deepEqual(r.map((e) => e.title.replace(' weights on Hugging Face', '')), ['Heron 1.0', 'Egret 2 Turbo', 'Egret 2']);
   assert.match(r[0].summary, /Also released: Heron 1\.0 m, Heron 1\.0 s\.$/);
+});
+
+test('a search word is found at the start of a word or a number', () => {
+  const list = ['Introducing GPT-6 Sol', 'Introducing GPT-5.6 Sol', 'Gemini 3.8 Flash', 'A string of releases', 'Ring 3'].map((title) => entry({ title, published: NOW }));
+  const found = (q) => applyFilters(list, parseFilters(new URLSearchParams({ q })), NOW).map((e) => e.title);
+  assert.deepEqual(found('gpt 6'), ['Introducing GPT-6 Sol']);
+  assert.deepEqual(found('gpt-6'), ['Introducing GPT-6 Sol']);
+  assert.deepEqual(found('gemini, flash'), ['Gemini 3.8 Flash']);
+  assert.deepEqual(found('ring'), ['Ring 3']);
+  assert.deepEqual(found('c++ ('), []);
 });

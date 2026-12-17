@@ -2,8 +2,10 @@
  *  every named export here as a Worker entrypoint. */
 import { collectAll, loadStates } from './collect.ts';
 import type { Env } from './env.ts';
+import { classify } from './classify.ts';
 import { topics } from './families.ts';
 import { atom, feedItems, rss } from './feeds.ts';
+import { SOURCES } from './labs.ts';
 import { applyFilters, countOptions, parseFilters, resolve, topicOptions, unknownFilter } from './filter.ts';
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLabs, renderNotFound } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
@@ -19,8 +21,9 @@ const SECURITY: Record<string, string> = {
 };
 
 /** Announcements kept in memory and searched. */
-const MAX_ROWS = 6000;
+const MAX_ROWS = 20_000;
 const TTL_MS = 60_000;
+const SOURCE_BY_ID = new Map(SOURCES.map((s) => [s.id, s]));
 
 interface Data {
   entries: Entry[];
@@ -29,9 +32,20 @@ interface Data {
 }
 let cache: Data | null = null;
 
-/** Every announcement, newest first, reread at most once a minute. */
+/** Every announcement, newest first, reread at most once a minute. When the
+ *  database does not answer, the last copy stands in. */
 async function load(env: Env): Promise<Data> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache;
+  try {
+    return (cache = await fresh(env));
+  } catch (err) {
+    if (!cache) throw err;
+    console.warn(JSON.stringify({ load: err instanceof Error ? err.message : String(err) }));
+    return cache;
+  }
+}
+
+async function fresh(env: Env): Promise<Data> {
   const [rows, states] = await Promise.all([
     env.DB.prepare(
       'SELECT id, lab, source, url, title, summary, published, has_time, type, stage, weights, tags, first_seen AS seen FROM entries ORDER BY published DESC, first_seen DESC, id LIMIT ?1',
@@ -43,11 +57,15 @@ async function load(env: Env): Promise<Data> {
   const entries = rows.results.map(
     ({ has_time, type, stage, weights, tags, ...r }): Entry => {
       const e = { ...r, tags: JSON.parse(tags) as string[] };
-      return { ...e, ...topics(e), kind: null, hasTime: has_time === 1, type: type as EntryType, stage: stage as Stage | null, weights: weights as Weights | null };
+      // a summary read from the page comes after the row is stored, so the
+      // labels are worked out here, from the whole row
+      const source = SOURCE_BY_ID.get(e.source);
+      const item = { ...e, hasTime: has_time === 1 };
+      const labels = source ? classify(item, source) : { type: type as EntryType, stage: stage as Stage | null, weights: weights as Weights | null };
+      return { ...item, ...topics(e), kind: null, ...labels };
     },
   );
-  cache = { entries: resolve(entries), states, at: Date.now() };
-  return cache;
+  return { entries: resolve(entries), states, at: Date.now() };
 }
 
 const lastCheck = (states: Map<string, SourceState>): number | null => Math.max(0, ...[...states.values()].map((s) => s.lastOk ?? 0)) || null;
@@ -114,6 +132,6 @@ export default {
   },
 
   async scheduled(_controller, env, ctx): Promise<void> {
-    ctx.waitUntil(collectAll(env, Math.floor(Date.now() / 1000)).finally(() => { cache = null; }));
+    ctx.waitUntil(collectAll(env, Math.floor(Date.now() / 1000)).finally(() => { if (cache) cache.at = 0; }));
   },
 } satisfies ExportedHandler<Env>;

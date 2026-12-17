@@ -14,9 +14,12 @@ export function absolute(href: string, base: string): string | null {
 
 /** Text of the first <name> child, CDATA unwrapped, or ''. */
 function tag(xml: string, name: string): string {
-  const m = new RegExp(`<${name}(?:\\s[^<>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
+  const m = new RegExp(`<${name}(?:\\s[^<>]*)?>`, 'i').exec(xml);
   if (!m) return '';
-  const inner = m[1] ?? '';
+  const rest = xml.slice(m.index + m[0].length);
+  const end = rest.search(new RegExp(`</${name}>`, 'i'));
+  if (end < 0) return '';
+  const inner = rest.slice(0, end);
   const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(inner);
   // text outside CDATA is escaped once; inside, it is the HTML itself
   return cdata ? (cdata[1] ?? '') : decodeEntities(inner);
@@ -25,10 +28,12 @@ function tag(xml: string, name: string): string {
 /** RSS 2.0 and Atom. */
 export function parseFeed(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: RawItem[] = [];
-  // nothing after the last closing tag can be an item
-  const end = Math.max(body.lastIndexOf('</item>'), body.lastIndexOf('</entry>')) + 8;
-  for (const m of body.slice(0, end).matchAll(/<(item|entry)(?:\s[^<>]*)?>([\s\S]*?)<\/\1>/gi)) {
-    const xml = m[2] ?? '';
+  const open = /<(item|entry)(?:\s[^<>]*)?>/gi;
+  for (let m = open.exec(body); m; m = open.exec(body)) {
+    const end = body.indexOf(`</${m[1]}>`, open.lastIndex);
+    if (end < 0) break;
+    const xml = body.slice(open.lastIndex, end);
+    open.lastIndex = end;
     const atomLinks = [...xml.matchAll(/<link\b([^<>]*?)\/?>/gi)].map((l) => l[1] ?? '');
     const alt = atomLinks.find((a) => /rel=["']alternate["']/i.test(a)) ?? atomLinks.find((a) => /href=/i.test(a) && !/rel=/i.test(a));
     const href = /href=["']([^"']+)["']/i.exec(alt ?? '')?.[1] ?? (tag(xml, 'link').trim() || tag(xml, 'guid').trim());
@@ -87,14 +92,17 @@ export function unquote(inner: string): string {
   }
 }
 
-/** Each JSON object in `text` that begins where `start` matches. */
+/** Each JSON object in `text` that begins where `start` matches. Real pages
+ *  are read less than once over; the budget ends the search in a broken one. */
 export function objects(text: string, start: RegExp): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
+  let budget = text.length * 5;
   for (const m of text.matchAll(start)) {
+    if (budget <= 0) break;
     const from = m.index ?? 0;
     let depth = 0;
     let quoted = false;
-    for (let i = from; i < text.length; i += 1) {
+    for (let i = from; i < text.length && budget > 0; i += 1, budget -= 1) {
       const c = text[i];
       if (quoted) {
         if (c === '\\') i += 1;

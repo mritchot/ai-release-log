@@ -99,16 +99,21 @@ const given = (params: URLSearchParams, facet: Facet): string[] => [
   ),
 ];
 
-/** The first name that is not a filter, or whose values are all unknown. */
+/** The first name that is not a filter, has an unknown value, or has one
+ *  outside the chosen scope. */
 export function unknownFilter(params: URLSearchParams): string | null {
   for (const name of new Set(params.keys())) {
     // added to links by mail and advertising tools
-    if (/^(?:utm_|fbclid$|gclid$|ref$)/.test(name) || name === 'q') continue;
+    if (/^(?:utm_|fbclid$|gclid$|ref$)/.test(name) || name === 'q' || name === 'show') continue;
     const facet = FACETS.find((x) => x === name);
     const values = facet ? given(params, facet) : params.getAll(name).filter(Boolean);
     const known = (v: string): boolean =>
       facet ? ALLOWED[facet](v) : name === 'scope' ? v === 'frontier' || v === 'all' : name === 'days' && PERIODS.some((p) => String(p.value) === v);
-    if (values.length > 0 && !values.some(known)) return name;
+    if (!values.every(known)) return name;
+  }
+  // what the scope leaves out would be dropped, and the feed would widen
+  if (params.get('scope') === 'frontier') {
+    for (const facet of ['lab', 'model', 'product'] as const) if (given(params, facet).some((v) => !inScope('frontier', labOf(facet, v) ?? ''))) return facet;
   }
   return null;
 }
@@ -188,7 +193,7 @@ function searchable(e: Entry): string {
   return text;
 }
 
-function matches(e: Entry, f: Filters, now: number, terms: string[], skip?: Facet): boolean {
+function matches(e: Entry, f: Filters, now: number, terms: RegExp[], skip?: Facet): boolean {
   if (!inScope(f.scope, e.lab)) return false;
   if (f.days && e.published < now - f.days * 86400) return false;
   for (const facet of FACETS) {
@@ -199,12 +204,18 @@ function matches(e: Entry, f: Filters, now: number, terms: string[], skip?: Face
   }
   if (terms.length > 0) {
     const text = searchable(e);
-    if (!terms.every((t) => text.includes(t))) return false;
+    if (!terms.every((t) => t.test(text))) return false;
   }
   return true;
 }
 
-const termsOf = (q: string): string[] => fold(q).replace(/["“”]/g, ' ').split(' ').map((t) => loose(t).trim()).filter(Boolean);
+/** Each word of a search, found at the start of a word or a number: "ring"
+ *  is not in "string", and "6" is not in "5.6". */
+const termsOf = (q: string): RegExp[] =>
+  loose(q)
+    .split(/[\s,;:!?"“”()]+/)
+    .filter(Boolean)
+    .map((t) => new RegExp((CJK.test(t) ? '' : '(?<![\\p{L}\\p{N}]|\\p{N}\\.)') + t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'u'));
 
 export function applyFilters(entries: readonly Entry[], f: Filters, now: number): Entry[] {
   const terms = termsOf(f.q);
@@ -275,7 +286,21 @@ export function describe(f: Filters): string {
   return parts.join(' · ');
 }
 
-const key = (title: string): string => fold(title).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Remembers what a function made of each title: these run for every pair of
+ *  neighbors in the list. */
+const once = (f: (s: string) => string): ((s: string) => string) => {
+  const held = new Map<string, string>();
+  return (s) => {
+    let v = held.get(s);
+    if (v === undefined) {
+      if (held.size > 20_000) held.clear();
+      held.set(s, (v = f(s)));
+    }
+    return v;
+  };
+};
+
+const key = (title: string): string => fold(title).replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** The part before a colon, when there is one. */
 const head = (title: string): string => key(title.split(/[:：]/)[0] ?? '');
 const DAY = 86400;
@@ -290,6 +315,22 @@ function names(text: string, name: string): boolean {
   const at = ` ${text} `.indexOf(` ${name} `);
   if (at < 0) return false;
   return !SIBLING.test(text.slice(at + name.length).trim().split(' ')[0] ?? '');
+}
+
+const sizes = (title: string): string[] => fold(title).match(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu) ?? [];
+/** A name in one spelling: "Patram1.5 7B", "Patram 1.5"; "v3.0", "3". */
+const norm = (title: string): string =>
+  key(fold(title).replace(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu, ' ').replace(/(\d)\.0(?![\d.])/g, '$1').replace(/(\p{L})(?=\d)/gu, '$1 '))
+    .replace(/(^| )v (?=\d)/g, '$1')
+    .replace(STAMP, '');
+
+/** Whether a title names an uploaded model in another spelling. The name ends
+ *  at a colon or a dash, and a size both give must be the same. */
+function sameModel(title: string, upload: string): boolean {
+  const [a, b] = [sizes(title), sizes(upload)];
+  if (a.length > 0 && b.length > 0 && !b.some((s) => a.includes(s))) return false;
+  const name = norm(upload);
+  return / /.test(name) || /^\p{L}{5,}$/u.test(name) ? title.split(/[:：–—]|\s-\s/).some((part) => names(norm(part), name)) : false;
 }
 
 const OPENING = /^\s*(?:introducing|announcing|announced|released|releasing|previewing|meet)\s+/i;
@@ -315,17 +356,28 @@ const subject = (title: string): string =>
 /** A model's name without its trailing version, when the other name has none. */
 const unversioned = (name: string, other: string): string => (/\d/.test(other) ? name : name.replace(/(?: \d+)+$/, ''));
 
-/** What a launch names once its opening and its availability are gone:
- *  "Introducing Claude Ship" and "Claude Ship is now available in beta". */
-const launched = (title: string): string =>
-  key(
+/** Availability in one place: "Grok 4.5 available in the EU", "now free on
+ *  Tinker". It is news of its own. */
+const PLACE = /\b(?:available|free|now) (?:in|on|for|to) (?!(?:the )?(?:(?:public|private|open|limited|research) )?(?:beta|preview|api)\b)/i;
+
+/** What a launch names once its opening, the lab's name and its availability
+ *  are gone: "Introducing Claude Ship" and "Claude Ship is now available in
+ *  beta", "Introducing Rerank 5: ..." and "Announcing Cohere's Rerank 5 Models". */
+const launched = (title: string, lab: string): string => {
+  if (PLACE.test(title)) return key(title);
+  const name = key(
     title
       .replace(/\([^)]*\)/g, ' ')
       .replace(/^\s*what[’']s new: /i, '')
       .replace(/^\s*(?:(?:introducing|announcing|releasing|previewing|launching|meet)\s+)(?:the |our )?/i, '')
       .split(/[:：—–]/)[0]
-      ?.replace(/\s+(?:(?:is|are)\s+)?(?:now\s+)?(?:(?:generally\s+)?available|(?:in\s+)?(?:(?:public|private|open|limited|research)\s+)?(?:beta|preview))\b.*$/i, '') ?? '',
+      ?.replace(/\s+(?:(?:is|are)\s+)?(?:now\s+)?(?:(?:generally\s+)?available|released|(?:in\s+)?(?:(?:public|private|open|limited|research)\s+)?(?:beta|preview))\b.*$/i, '')
+      .replace(/ models?$/i, '') ?? '',
   );
+  const own = key(LAB_BY_ID.get(lab)?.name ?? '');
+  const rest = own && name.startsWith(`${own} `) ? name.slice(own.length + 1).replace(/^s /, '') : name;
+  return rest.length > 3 ? rest : name;
+};
 
 /** Same announcement under two titles: equal, or one is the part of the
  *  other that stands before its colon, or both release the same model. */
@@ -333,8 +385,9 @@ const sameTitle = (a: Entry, b: Entry): boolean => {
   const [ka, kb] = [key(a.title), key(b.title)];
   const near = Math.abs(a.published - b.published) <= 3 * DAY;
   if (near && (ka === kb || head(a.title) === kb || head(b.title) === ka)) return true;
-  const what = launched(a.title);
-  if (near && a.source !== b.source && a.stage !== 'retired' && b.stage !== 'retired' && what.length > 3 && what === launched(b.title)) return true;
+  const what = launched(a.title, a.lab);
+  if (near && a.source !== b.source && a.stage !== 'retired' && b.stage !== 'retired' && what.length > 3 && what === launched(b.title, b.lab)) return true;
+  if (PLACE.test(a.title) !== PLACE.test(b.title)) return false;
   return a.type === 'model' && b.type === 'model' && a.stage !== 'retired' && b.stage !== 'retired' && subject(a.title) === subject(b.title) && /\d/.test(subject(a.title));
 };
 
@@ -356,7 +409,7 @@ const better = (a: Entry, b: Entry): boolean => {
  *
  *  - A model whose weights are on the lab's Hugging Face page is open, also
  *    when the announcement came before the upload.
- *  - An upload made up to three weeks before the announcement (60 days when
+ *  - An upload made up to three weeks before the announcement (90 days when
  *    the announcement is of that model and nothing else), or two days after it, is part of that announcement and gets no entry of its own.
  *  - Variants of a model that one page lists on the same day are one entry.
  *  - Of two entries for one announcement, for example on the blog and in the API
@@ -372,18 +425,22 @@ export function resolve(entries: readonly Entry[]): Entry[] {
   const drop = new Set<string>();
   const change = new Map<string, Partial<Entry>>();
   for (const list of byLab.values()) {
-    const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, full: key(familyOf(e.title.replace(HUB, '').replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
+    const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: e.title.replace(HUB, ''), full: key(familyOf(e.title.replace(HUB, '').replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
     const models = list.filter((e) => !HUB.test(e.title)).map((e) => ({ e, text: key(e.title), about: subject(e.title) }));
     for (const u of uploads) {
-      for (const m of models) {
+      const found = models.filter((m) => {
         // a post filed as product news is the release when its title is only
         // the model's name: "Introducing Timestral"
-        const same = m.e.type === 'model' ? names(m.text, u.full) || names(m.text, u.name) : (m.e.type === 'product' || m.e.type === 'research') && m.about === unversioned(u.name, m.about);
-        if (!same) continue;
+        if (m.e.type === 'model') return names(m.text, u.full) || names(m.text, u.name) || sameModel(m.e.title, u.label);
+        return (m.e.type === 'product' || m.e.type === 'research' || m.e.type === 'safety') && m.about === unversioned(u.name, m.about);
+      });
+      // "LFM2.5-2.6B" is the post about that size, when there is one
+      const exact = found.filter((m) => names(m.text, key(u.label)));
+      for (const m of found) {
         if (m.e.weights !== 'open' || m.e.type !== 'model') change.set(m.e.id, { type: 'model', weights: 'open' });
         const after = m.e.published - u.e.published;
         // a repository can be made long before its model is announced
-        if (after >= -2 * DAY && after <= (m.about === u.name ? 60 : 21) * DAY) drop.add(u.e.id);
+        if ((exact.length === 0 || exact.includes(m)) && after >= -2 * DAY && after <= (m.about === u.name || (norm(m.about) === norm(u.name) && (sizes(m.e.title).length === 0 || sizes(u.label).length > 0)) ? 90 : 21) * DAY) drop.add(u.e.id);
       }
     }
     // variants a lab put out the same day, "X" with "X Turbo" and "X Base", are

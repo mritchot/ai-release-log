@@ -27,7 +27,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['gpt-4', 'GPT-4', 'text', /\bgpt-4(?:\.\d|o)?\b/i],
     ['gpt-live', 'GPT-Live', 'audio', /\bgpt-live(?!-transcribe)/i],
     ['gpt-realtime', 'GPT-Realtime', 'audio', /\bgpt-realtime/i],
-    ['gpt-transcribe', 'GPT-Transcribe', 'audio', /\bgpt-(?:live-)?transcribe/i],
+    ['gpt-transcribe', 'GPT-Transcribe', 'audio', /\bgpt[- ](?:live[- ])?transcribe/i],
     ['gpt-image', 'GPT Image', 'image', /\bgpt-image|\bimages \d\.\d|\bchatgpt images\b/i],
     ['gpt-rosalind', 'GPT-Rosalind', 'text', /\brosalind\b/i],
     ['gpt-red', 'GPT-Red', 'text', /\bgpt-red\b/i],
@@ -40,7 +40,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['gemini-2', 'Gemini 2', 'text', /\bgemini[ -]2(?:\.\d)?\b/i],
     ['gemini-live', 'Gemini Live', 'audio', /\bgemini[ -](?:\d(?:\.\d)?[ -])?live (?:duplex )?(?:\d|translate|and|with|&|generally|\()|\bgemini[ -]\d(?:\.\d)?[ -]live\b/i],
     ['gemini-tts', 'Gemini TTS', 'audio', /\bgemini[ -][\d.]+[ -](?:flash(?:-lite)?[ -])?(?:tts|text-to-speech)/i],
-    ['gemini-transcribe', 'Gemini Transcribe', 'audio', /\bgemini[ -](?:[\d.]+[ -])?transcribe/i],
+    ['gemini-transcribe', 'Gemini Transcribe', 'audio', /\b[Gg]emini[ -](?:[\d.]+[ -](?:flash[ -])?[Tt]|T)ranscribe/],
     ['gemini-omni', 'Gemini Omni', 'video', /\bgemini[ -]omni/i],
     ['gemini-robotics', 'Gemini Robotics', 'other', /\bgemini robotics/i],
     ['gemini-decision', 'Gemini Decision', 'text', /\bgemini[ -]decision/i],
@@ -139,7 +139,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['molmo', 'Molmo', 'text', /\bmolmo\w*/i],
     ['olmoearth', 'OlmoEarth', 'other', /\bolmoearth\b/i],
     ['olmocr', 'olmOCR', 'text', /\bolmocr\b/i],
-    ['tulu', 'Tulu', 'text', /\btulu\b/i],
+    ['tulu', 'Tulu', 'text', /\btulu ?\d*\b/i],
     ['specter', 'SPECTER', 'other', /\bspecter ?\d/i],
     ['vernier', 'Vernier', 'other', /\bvernier\b/i],
     ['hiro', 'HiRO-ACE', 'other', /\bhiro-ace/i],
@@ -162,6 +162,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['mimo', 'MiMo', 'text', /\bmimo\b/i],
   ],
   inclusionai: [
+    ['llada', 'LLaDA', 'text', /\bllada/i],
     ['ling', 'Ling', 'text', /\bling \d/i],
     ['ming', 'Ming', 'text', /\bming[ -]/i],
     ['lingsante', 'LingSante', 'text', /\blingsante\b/i],
@@ -170,7 +171,8 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['zwz', 'ZwZ', 'text', /\bzwz\d/i],
   ],
   tencent: [
-    ['hy', 'Hy (Hunyuan)', 'text', /\bhy (?:embodied|\d)|\bhunyuan/i],
+    ['hy', 'Hy (Hunyuan)', 'text', /\bhy ?(?:embodied|mt\d|simulmt|memory|nomas|\d)|\bhunyuan/i],
+    ['wevis', 'WeVis', 'text', /\bwevis/i],
     ['wemm', 'WeMM', 'other', /\bwemm\b/i],
   ],
   sakana: [
@@ -178,7 +180,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['namazu', 'Namazu', 'text', /\bnamazu\b/i],
   ],
   elevenlabs: [
-    ['eleven', 'Eleven models', 'audio', /\beleven (?:v\d|dubbing|music)|\bvoice design v\d/i],
+    ['eleven', 'Eleven models', 'audio', /\beleven (?:v\d|dubbing|music|realtime)|\bvoice design v\d/i],
     ['scribe', 'Scribe', 'audio', /\bscribe v\d/i],
     ['eleven-music', 'Eleven Music', 'audio', /\bmusic v\d|\beleven music\b/i],
     ['eleven-sfx', 'Eleven SFX', 'audio', /\bsfx v\d/i],
@@ -616,7 +618,7 @@ const PRODUCT_LIST: Readonly<Record<string, readonly (readonly [id: string, name
     ['antigravity', 'Antigravity', /\bantigravity\b/i],
     ['google-flow', 'Google Flow', /\bgoogle flow\b/i],
   ],
-  meta: [['muse-app', 'Muse app', /\bmuse\b(?![ -](?:spark|wonder|ember|glimmer|image|video|charm|and))/i]],
+  meta: [['muse-app', 'Muse app', /\bmuse\b(?![ -](?:spark|wonder|ember|glimmer|image|video|charm|and|models?\b))/i]],
   spacexsi: [
     ['grok-bot', 'Grok Bot', /\bgrok bots?\b/i],
     ['grok-build', 'Grok Build', /\bgrok build\b/i],
@@ -659,15 +661,20 @@ export function modelIn(lab: string, text: string): { name: string; index: numbe
   return best;
 }
 
+/** Sources about one product. */
+const SOURCE_PRODUCT: Readonly<Record<string, string>> = { 'google-app': 'gemini-app', 'google-api': 'gemini-api' };
+
 /** What an announcement is about: the lab's own labels and the title decide,
  *  and the summary only when they name nothing. */
-export function topics(e: Pick<Entry, 'lab' | 'title' | 'summary' | 'tags'>): { models: string[]; products: string[] } {
+export function topics(e: Pick<Entry, 'lab' | 'title' | 'summary' | 'tags'> & { source?: string }): { models: string[]; products: string[] } {
   const labels = e.tags.map((t) => t.replace(/^model:/, '')).join(' | ');
   const find = (list: readonly Topic[]): string[] => {
     const first = named(list, `${e.title} | ${labels}`);
     return first.length > 0 ? first : named(list, e.summary);
   };
-  return { models: find(FAMILIES_OF.get(e.lab) ?? []), products: find(PRODUCTS_OF.get(e.lab) ?? []) };
+  const own = SOURCE_PRODUCT[e.source ?? ''];
+  const products = find(PRODUCTS_OF.get(e.lab) ?? []);
+  return { models: find(FAMILIES_OF.get(e.lab) ?? []), products: own && !products.includes(own) ? [...products, own] : products };
 }
 
 /** Labs that make one kind of model. */
@@ -714,12 +721,21 @@ const LAB_KIND: Readonly<Record<string, Kind>> = {
 
 /** The words that tell a kind, tried in this order. */
 const KIND_WORDS: readonly (readonly [Kind, RegExp])[] = [
-  ['other', /\b(?:embed\w*|rerank\w*|ranking model|robot\w*|3d model|world model|weather|protein|genom\w+|molecul\w+|time[- ]series|forecasting|tabular|physics|driving|vision-language-action|vla)\b/i],
+  ['other', /\b(?:embed\w*|rerank\w*|ranking model|robot\w*|3d model|world models?|weather|protein|genom\w+|molecul\w+|time[- ]series|forecasting|tabular|physics|driving|vision-language-action|vla)\b/i],
   ['audio', /\b(?:text-to-speech|speech|tts|asr|voices?|music|songs?|audio model|text-to-audio|transcri\w+|dubbing|sound effects?)\b/i],
   ['video', /\b(?:video (?:model|generation)|text-to-video|image-to-video|avatars?)\b/i],
   ['image', /\b(?:image (?:model|generation|editing)|text-to-image|typography|vector graphics)\b/i],
   ['text', /\b(?:language models?|llms?|text model|multimodal|vision and language|reasoning|coding|agentic|instruct|moe|mixture[- ]of[- ]experts|tokens?|chat|ocr|translat\w+)\b/i],
 ];
+
+/** A bare word in a model's name: "FLUX 3 Video", "LFM3 Audio", "Pika SFX". */
+const NAME_WORD: Readonly<Record<string, Kind>> = { image: 'image', video: 'video', audio: 'audio', music: 'audio', speech: 'audio', sfx: 'audio', soundtrack: 'audio', livetranslate: 'audio', action: 'other', timeseries: 'other' };
+function kindInName(lab: string, title: string): Kind | undefined {
+  const at = modelIn(lab, title)?.index;
+  if (at === undefined) return undefined;
+  const name = title.slice(at).split(/[:：|]|\s(?:with|for|in|on)\s/i)[0] ?? '';
+  return NAME_WORD[/\b(?:image|video|audio|music|speech|sfx|soundtrack|livetranslate|action|timeseries)\b/i.exec(name)?.[0].toLowerCase() ?? ''];
+}
 
 /** The kind of model a release is, or null when nothing tells. */
 export function kindOf(e: Pick<Entry, 'lab' | 'title' | 'summary'>, models: readonly string[]): Kind | null {
@@ -730,7 +746,7 @@ export function kindOf(e: Pick<Entry, 'lab' | 'title' | 'summary'>, models: read
   // a lab's language model family often lends its name to a speech or an
   // image model: "Granite Speech 5.0"
   const own = family?.kind === 'text' ? (said(e.title) ?? 'text') : family?.kind;
-  return task ?? own ?? said(e.title) ?? LAB_KIND[e.lab] ?? said(e.summary) ?? null;
+  return kindInName(e.lab, e.title) ?? task ?? own ?? said(e.title) ?? LAB_KIND[e.lab] ?? said(e.summary) ?? null;
 }
 
 const TASK_KIND: Readonly<Record<string, Kind>> = {

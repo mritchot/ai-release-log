@@ -4,10 +4,10 @@ import { SITE_NAME } from './site.ts';
 import type { Entry } from './types.ts';
 import { escXml, langOf } from './util.ts';
 
-/** Every feed holds the last 14 days, at least 60 and at most 300 items. */
+/** Every feed holds the last 14 days, at least 60 and at most 1,000 items. */
 export const FEED_DAYS = 14;
 export const FEED_MIN = 60;
-const FEED_MAX = 300;
+export const FEED_MAX = 1000;
 /** An older announcement found late still goes out, up to this age. */
 const LATE_DAYS = 30;
 

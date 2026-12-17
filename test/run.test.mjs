@@ -16,7 +16,7 @@ function database() {
   db.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
   const statement = (sql, args = []) => {
     const named = Object.fromEntries(args.map((v, i) => [`?${i + 1}`, v]).filter(([k]) => new RegExp(`\\${k}(?!\\d)`).test(sql)));
-    return { bind: (...a) => statement(sql, a), run: async () => db.prepare(sql).run(named), all: async () => ({ results: db.prepare(sql).all(named) }) };
+    return { bind: (...a) => statement(sql, a), run: async () => db.prepare(sql).run(named), all: async () => ({ results: db.prepare(sql).all(named) }), first: async () => db.prepare(sql).get(named) ?? null };
   };
   return { DB: { prepare: (sql) => statement(sql), batch: async (list) => { for (const s of list) await s.run(); } }, rows: (sql) => db.prepare(sql).all().map((r) => ({ ...r })) };
 }
@@ -30,7 +30,7 @@ function serve(pages) {
   };
 }
 
-const HUB = 'https://huggingface.co/api/models?author=inclusionAI&sort=createdAt&direction=-1&limit=40';
+const HUB = SOURCES.find((s) => s.id === 'inclusionai-hub').url;
 const upload = (name, day) => ({ id: `inclusionAI/${name}`, createdAt: `2026-${day}T00:00:00.000Z`, pipeline_tag: 'text-generation', tags: [] });
 
 test('a release keeps its row when its first upload leaves the list', async () => {
@@ -93,4 +93,34 @@ test('a quiet list, whose items are only filtered out, is not a failure', async 
   serve({ 'https://elevenlabs.io/blog/rss.xml': post('A guide to voices') });
   await collectAll(env, NOW + 900, Infinity);
   assert.equal(env.rows("SELECT ok FROM source_state WHERE source = 'elevenlabs-blog'")[0].ok, 1);
+});
+
+test('an archive republished under new addresses is refused', async () => {
+  const env = database();
+  const list = (n, name) => feed(Array.from({ length: n }, (_, i) => [`Introducing ${name} ${i}`, `https://openai.com/index/${name}-${i}`, 'Product']));
+  serve({ [OPENAI]: list(3, 'alpha') });
+  await collectAll(env, NOW, Infinity);
+  serve({ [OPENAI]: list(60, 'beta') });
+  await collectAll(env, NOW + 900, Infinity);
+  assert.equal(env.rows("SELECT error FROM source_state WHERE source = 'openai-news'")[0].error, '60 new entries at once');
+  assert.equal(env.rows('SELECT count(*) AS n FROM entries')[0].n, 3);
+  serve({ [OPENAI]: list(20, 'gamma') });
+  await collectAll(env, NOW + 1800, Infinity);
+  assert.equal(env.rows('SELECT count(*) AS n FROM entries')[0].n, 23);
+});
+
+test('broken pages are read in good time', () => {
+  const long = (part) => part.repeat(Math.ceil(2_000_000 / part.length));
+  const pages = ['<item><title>', '<entry><title>a', '<!--', '<script ', '<a href="/blog/a"><div class="metadata"><time dateTime="2026-12-01">', '<a href="/a" class="b"><div>', '{"title":"a",', '{"_id":"a",', '<Update label="a">', '<h2 id="a">', '## a\n'].map(long);
+  for (const s of SOURCES) {
+    const began = performance.now();
+    for (const page of pages) {
+      try {
+        s.parse(page, s);
+      } catch {
+        // a page that cannot be read is an error, not a wait
+      }
+    }
+    assert.ok(performance.now() - began < 8000, `${s.id} took ${Math.round(performance.now() - began)} ms`);
+  }
 });

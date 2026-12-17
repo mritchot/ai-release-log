@@ -14,6 +14,11 @@ const MAX_BYTES = 4_000_000;
 export const BACKFILL_DAYS = 180;
 /** Pages read for a missing summary, per source and run. */
 const DESCRIBE_LIMIT = 12;
+/** Wait before a failed connection is tried once more. */
+const RETRY_MS = 5000;
+/** New announcements accepted from a source at once, plus five for each day
+ *  since it was last read. More than that is an archive with new addresses. */
+const MAX_NEW = 40;
 /** Sources read at the same time; a Worker allows six open connections. */
 const PARALLEL = 5;
 
@@ -173,7 +178,12 @@ function sharing(): (source: Source, headers: Record<string, string>) => Promise
   const held = new Map<string, Promise<Answer>>();
   return (source, headers) => {
     const ask = async (): Promise<Answer> => {
-      const res = await get(source.url, source, headers);
+      // some hosts answer from several servers, not all of them set up right
+      const res = await get(source.url, source, headers).catch(async (err: unknown) => {
+        if (!/TLS|Network connection/i.test(String(err))) throw err;
+        await new Promise((done) => setTimeout(done, RETRY_MS));
+        return get(source.url, source, headers);
+      });
       let body: Promise<string> | undefined;
       return { res, text: () => (body ??= read(res)) };
     };
@@ -216,6 +226,12 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   if (lastOk !== null && items.some((i) => i.key)) {
     const { results } = await env.DB.prepare('SELECT id, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; title: string; published: number }>();
     entries = source.dateFirstSeen ? newUploads(entries, items, results, lastOk) : reworded(entries, results);
+  }
+
+  if (lastOk !== null) {
+    const row = await env.DB.prepare('SELECT count(*) AS n FROM json_each(?1) WHERE value NOT IN (SELECT id FROM entries)').bind(JSON.stringify(entries.map((e) => e.id))).first<{ n: number }>();
+    const fresh = row?.n ?? 0;
+    if (fresh > MAX_NEW + (5 * (now - lastOk)) / 86400) throw new Error(`${fresh} new entries at once`);
   }
 
   // an address that two sources share belongs to the one listed first

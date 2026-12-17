@@ -272,8 +272,17 @@ main {
   text-wrap: pretty;
 }
 
+.lede time {
+  white-space: nowrap;
+}
+
 .body {
   min-inline-size: 0;
+}
+
+/* takes the focus after the phone's filter panel closes */
+#results:focus {
+  outline: none;
 }
 
 /* --- filters --- */
@@ -553,6 +562,14 @@ main {
   opacity: 1;
 }
 
+.none-found {
+  margin-block-end: 1rem;
+}
+
+.none-found:empty {
+  display: none;
+}
+
 @media (scripting: none) {
   .find {
     display: none;
@@ -749,6 +766,7 @@ a.tag:hover {
 .chip {
   border-color: var(--ink-faint);
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .clear {
@@ -966,17 +984,8 @@ a.tag:hover {
   color: var(--ink-soft);
 }
 
-.more,
-.checked {
+.more {
   margin-inline-start: 9.5rem;
-}
-
-.checked {
-  margin-block-start: 1.5rem;
-}
-
-.empty ~ .checked {
-  margin-inline-start: 0;
 }
 
 /* --- labs, feeds, contact --- */
@@ -1097,8 +1106,7 @@ a.tag:hover {
     grid-template-columns: 6rem minmax(0, 1fr);
   }
 
-  .more,
-  .checked {
+  .more {
     margin-inline-start: 8.5rem;
   }
 }
@@ -1154,8 +1162,7 @@ a.tag:hover {
     display: inline;
   }
 
-  .more,
-  .checked {
+  .more {
     margin-inline-start: 1.5rem;
   }
 
@@ -1180,8 +1187,13 @@ a.tag:hover {
   }
 
   /* iOS zooms the page on a smaller field */
-  .search input {
+  .search input,
+  .find {
     font-size: 1rem;
+  }
+
+  .find {
+    min-block-size: 2.75rem;
   }
 }
 
@@ -1221,7 +1233,7 @@ a.tag:hover {
 @media screen and (max-width: 68.99em) and (scripting: enabled) {
   .filters {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 0.75rem;
   }
 
@@ -1257,7 +1269,7 @@ a.tag:hover {
   }
 
   h1 {
-    font-size: 2.75rem;
+    font-size: min(2.75rem, 14vw);
   }
 
   .shell {
@@ -1269,7 +1281,14 @@ a.tag:hover {
   }
 
   .sections {
-    gap: 1.5rem;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+  }
+
+  /* room for a much larger text size */
+  .home,
+  .lede time {
+    white-space: normal;
   }
 }
 
