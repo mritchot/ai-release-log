@@ -2,6 +2,7 @@
  *  node scripts/frontier.mjs [YYYY-MM-DD]
  *  Nothing is written. Update src/frontier.ts from what it prints. */
 import { FRONTIER } from '../src/frontier.ts';
+import { USER_AGENT } from '../src/site.ts';
 
 /** Epoch's names for the labs, and this site's. Others print as they are. */
 const LAB = { OpenAI: 'openai', Anthropic: 'anthropic', 'Google DeepMind': 'google', Google: 'google', 'Meta AI': 'meta', Moonshot: 'kimi', Tencent: 'tencent', Alibaba: 'alibaba', DeepSeek: 'deepseek', 'Thinking Machines': 'thinking-machines', Amazon: 'amazon', xAI: 'spacexsi', 'Z.ai (Zhipu AI)': 'zai', 'Mistral AI': 'mistral', MiniMax: 'minimax', Nvidia: 'nvidia', Reflection: 'reflection', ByteDance: 'bytedance-seed', StepFun: 'stepfun' };
@@ -11,7 +12,7 @@ const cells = (line) => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g
 
 const day = process.argv[2] ?? new Date().toISOString().slice(0, 10);
 const before = `${Number(day.slice(0, 4)) - 1}${day.slice(4)}`;
-const res = await fetch('https://epoch.ai/data/eci_scores.csv', { headers: { 'user-agent': 'feed-collector/0.1' } });
+const res = await fetch('https://epoch.ai/data/eci_scores.csv', { headers: { 'user-agent': USER_AGENT } });
 if (!res.ok) throw new Error(`HTTP ${res.status}`);
 const [head, ...lines] = (await res.text()).trim().split(/\r?\n/);
 const names = cells(head);

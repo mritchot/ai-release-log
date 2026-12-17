@@ -1,12 +1,12 @@
 import { classify } from './classify.ts';
 import type { Env } from './env.ts';
 import { SOURCES } from './labs.ts';
+import { USER_AGENT } from './site.ts';
 import { familyOf, parseDescription, parsePublished } from './parse.ts';
 import type { Entry, RawItem, Source, SourceState } from './types.ts';
 import { cut, hash } from './util.ts';
 
 /** Sent with every request, so a lab can see what reads its site. */
-const USER_AGENT = 'feed-collector/0.1';
 const TIMEOUT_MS = 25_000;
 /** Largest response read, in bytes. */
 const MAX_BYTES = 4_000_000;

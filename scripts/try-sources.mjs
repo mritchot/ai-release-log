@@ -4,12 +4,13 @@
 import { accept } from '../src/collect.ts';
 import { classify } from '../src/classify.ts';
 import { SOURCES } from '../src/sources.ts';
+import { USER_AGENT } from '../src/site.ts';
 
 const args = process.argv.slice(2);
 const all = args.includes('--all');
 const ids = args.filter((a) => !a.startsWith('--'));
 const now = Math.floor(Date.now() / 1000);
-const ua = { 'user-agent': 'feed-collector/0.1' };
+const ua = { 'user-agent': USER_AGENT };
 let failed = 0;
 
 for (const s of SOURCES.filter((x) => ids.length === 0 || ids.some((i) => x.id.includes(i)))) {

@@ -74,6 +74,11 @@ families and products of each lab. New announcements go into the database.
 `src/filter.ts` merges one announcement found in several places. The Labs
 page shows when each source was last read and which ones fail.
 
+The collector names itself to each site as
+`AILabReleases/1.0 (+https://ailabreleases.com/contact/)`, set in
+`src/site.ts`. A copy of this code must change it to its own name and contact
+page.
+
 To add a lab, add it to `src/labs.ts`, its sources to a file above and its
 model families to `src/families.ts`. Then run `scripts/try-sources.mjs` with
 the new source id.
@@ -86,7 +91,10 @@ needs Workers Paid.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). How AI was used to build it is in
-[DILIGENCE.md](DILIGENCE.md). Announcement titles and summaries belong to the
+The code is source-available under the Functional Source License,
+FSL-1.1-MIT. See [LICENSE.md](LICENSE.md). You may read, run and change it for
+any purpose except a competing product or service. Two years after each
+version is published, that version is also available under the MIT license.
+How AI was used to build it is in [DILIGENCE.md](DILIGENCE.md). Announcement titles and summaries belong to the
 labs that published them. The fonts in `public/fonts` are under the SIL Open
 Font License.
