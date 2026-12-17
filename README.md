@@ -40,6 +40,9 @@ string as the page:
 A feed holds the last 14 days, with at least 60 announcements and at most 1,000.
 An address with an unknown filter or value returns an error.
 
+Each lab and model family also has a page, such as `/labs/anthropic/` or
+`/models/claude-opus/`, with its latest announcements and its own feed links.
+
 ## Local development
 
 Node 22.12 or later (`.nvmrc`).
