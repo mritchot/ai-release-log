@@ -94,8 +94,6 @@ ${main}
 <footer class="site-foot">
   <div class="frame">
     <ul>
-      <li><a href="/feed.xml">RSS</a></li>
-      <li><a href="/atom.xml">Atom</a></li>
       <li><a href="/feeds/">Feeds</a></li>
     </ul>
     <div class="foot-end">
@@ -396,7 +394,7 @@ export function renderLabs(states: Map<string, SourceState>, counts: Map<string,
     title: `Labs · ${SITE_NAME}`,
     description: 'The AI labs this site knows, their openness, and the sources it reads.',
     main: `<div class="lead">
-<div><h1>Labs</h1><p class="lede">Every lab currently tracked by this site.</p></div>
+<div><h1>Labs</h1><p class="lede">The labs this site tracks, and a few it lists without a source yet.</p></div>
 <ul class="jump">${groups.map((g) => `<li><a href="#${g.id}">${g.title}<span class="n">${g.labs.length}</span></a></li>`).join('')}</ul>
 </div>
 <div class="body">
