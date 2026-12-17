@@ -24,7 +24,6 @@ import {
   type WeightsChoice,
 } from './filter.ts';
 import { FAMILIES, type Family } from './families.ts';
-import { FEED_DAYS, FEED_MAX, FEED_MIN } from './feeds.ts';
 import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, USER_AGENT } from './site.ts';
@@ -532,8 +531,6 @@ export function renderFeeds(entries: readonly Entry[]): string {
 <ul class="urls">${line('Frontier', '')}${line('All', '?scope=all')}${line('New models, frontier', '?type=model')}${line('New models with open weights, all', '?scope=all&weights=open')}${line('Prices and limits, frontier', '?type=pricing')}${line('Retired models and features, frontier', '?stage=retired')}</ul></section>
 <section class="group"><h2>Any other view</h2>
 <p>Set the filters on the <a href="/">changelog</a>, then use the RSS or Atom link under them. The feed keeps those filters. To hear only about retirements that concern Claude Opus, for example, use <a href="/feed.xml?model=claude-opus&amp;stage=retired"><code>/feed.xml?model=claude-opus&amp;stage=retired</code></a>.</p></section>
-<section class="group"><h2>What a feed holds</h2>
-<p>The last ${FEED_DAYS} days, and never fewer than the ${FEED_MIN} newest announcements when that many exist, and at most ${fmt(FEED_MAX)}. Sources are checked every 15 minutes.</p></section>
 ${families.length > 0 ? `<section class="group"><h2>One model family</h2>
 <ul class="urls">${families.slice().sort((a, b) => a.label.localeCompare(b.label)).map((m) => line(esc(m.label), `?model=${m.value}`)).join('')}</ul></section>
 ` : ''}<section class="group"><h2>One lab</h2>
