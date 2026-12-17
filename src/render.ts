@@ -23,6 +23,7 @@ import {
   type TopicOptions,
   type WeightsChoice,
 } from './filter.ts';
+import { FAMILIES, type Family } from './families.ts';
 import { FEED_DAYS, FEED_MAX, FEED_MIN } from './feeds.ts';
 import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
@@ -293,20 +294,24 @@ export interface ChangelogView {
   checked: number | null;
 }
 
-export function renderChangelog({ filters: f, matches, counts, topics, show, checked }: ChangelogView): string {
-  const shown = matches.slice(0, show);
-  const more = matches.length - shown.length;
-  const nextId = matches[show]?.id;
-  const list = days(shown)
+/** The days of a timeline, as the changelog draws them. */
+const timeline = (entries: readonly Entry[], scope: Filters['scope']): string =>
+  days(entries)
     .map(
       (g, i) => `<div class="day${i === 0 ? ' latest on' : ''}">
 <h2 class="when caption"><time datetime="${g.day}">${shortDay(g.entries[0]?.published ?? 0)}</time></h2>
 <ol class="posts">
-${g.entries.map((e) => row(e, f.scope)).join('\n')}
+${g.entries.map((e) => row(e, scope)).join('\n')}
 </ol>
 </div>`,
     )
     .join('\n');
+
+export function renderChangelog({ filters: f, matches, counts, topics, show, checked }: ChangelogView): string {
+  const shown = matches.slice(0, show);
+  const more = matches.length - shown.length;
+  const nextId = matches[show]?.id;
+  const list = timeline(shown, f.scope);
   const empty = `<div class="empty"><h2>No announcements match these filters</h2><p><a href="${f.scope === 'all' ? '/?scope=all' : '/'}">Reset the filters</a></p></div>`;
   const count = `${fmt(matches.length)} ${matches.length === 1 ? 'announcement' : 'announcements'}`;
   const isDefault = toQuery(f) === '';
@@ -369,7 +374,7 @@ function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, 
         ? `<a class="tag caption" href="${esc(lab.news)}" ${ext}>News page</a>`
         : '';
   return `<li${anchor ? ` id="${esc(lab.id)}"` : ''}>
-<h3 class="title"><a href="${esc(lab.homepage)}" ${ext}>${esc(lab.name)}</a></h3>
+<h3 class="title"><a href="${sources.length > 0 ? `/labs/${esc(lab.id)}/` : esc(lab.homepage)}"${sources.length > 0 ? '' : ` ${ext}`}>${esc(lab.name)}</a></h3>
 <p class="summary">${esc(lab.focus)}</p>
 <ul class="tags">${facts.map((x) => `<li><span class="tag caption">${x}</span></li>`).join('')}${link ? `<li>${link}</li>` : ''}</ul>
 ${sources.length > 0 ? `<ul class="sources caption">${list}</ul>` : ''}</li>`;
@@ -400,6 +405,112 @@ ${groups
   )
   .join('\n')}
 </div>`,
+  });
+}
+
+/** Announcements a lab or model page lists before it sends the reader to
+ *  the changelog. */
+const TOPIC_SHOW = 60;
+
+interface TopicPage {
+  /** The page one level up: its address and name. */
+  up: [string, string];
+  name: string;
+  lede: string;
+  facts: [string, string][];
+  links: [string, string, boolean][];
+  /** Filters of the changelog view with the same announcements. */
+  query: string;
+  side: string;
+  entries: readonly Entry[];
+}
+
+function topicPage({ up, name, lede, facts, links, query, side, entries }: TopicPage): string {
+  const more = entries.length - TOPIC_SHOW;
+  return shell({
+    path: null,
+    title: `${name} · ${SITE_NAME}`,
+    description: `Every announcement about ${name}, from its own sources.`,
+    feedQuery: query,
+    main: `<div class="lead">
+<div><p class="caption crumb"><a href="${up[0]}">${esc(up[1])}</a></p><h1>${esc(name)}</h1><p class="lede">${lede}</p></div>
+<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+<ul class="links">${links.map(([href, label, out]) => `<li><a href="${href}"${out ? ` ${ext}` : ''}>${label}</a></li>`).join('')}</ul>
+${side}
+</div>
+<div class="body">
+${entries.length > 0 ? timeline(entries.slice(0, TOPIC_SHOW), 'all') : '<div class="empty"><h2>No announcements yet</h2></div>'}
+${more > 0 ? `<p class="more"><a class="button" href="/${esc(query)}">See all ${fmt(entries.length)} in the changelog</a></p>` : ''}
+</div>`,
+  });
+}
+
+const span = (entries: readonly Entry[]): [string, string][] => {
+  const first = entries.at(-1);
+  const last = entries[0];
+  return first && last
+    ? [
+        ['Announcements', fmt(entries.length)],
+        ['Earliest listed', `<time datetime="${isoDay(first.published)}">${longDay(first.published)}</time>`],
+        ['Latest', `<time datetime="${isoDay(last.published)}">${longDay(last.published)}</time>`],
+      ]
+    : [['Announcements', '0']];
+};
+
+const feedLinks = (query: string): [string, string, boolean][] => [
+  [`/feed.xml${esc(query)}`, 'RSS', false],
+  [`/atom.xml${esc(query)}`, 'Atom', false],
+];
+
+/** One lab: what it makes, its models, and its announcements. */
+export function renderLab(lab: Lab, entries: readonly Entry[]): string {
+  const mine = entries.filter((e) => e.lab === lab.id);
+  const best = FRONTIER[lab.id];
+  const count = new Map<string, number>();
+  for (const e of mine) for (const m of e.models) count.set(m, (count.get(m) ?? 0) + 1);
+  const models = FAMILIES.filter((f) => f.lab === lab.id && count.has(f.id)).sort((a, b) => (count.get(b.id) ?? 0) - (count.get(a.id) ?? 0));
+  const query = `?scope=all&lab=${lab.id}`;
+  return topicPage({
+    up: ['/labs/', 'Labs'],
+    name: lab.name,
+    lede: esc(lab.focus),
+    facts: [
+      ['Country', esc(countryName(lab.country))],
+      ['Weights', OPENNESS[lab.openness]],
+      ...(best ? ([['Frontier score', `${best.score.toFixed(1)}, ${esc(best.model)}`]] as [string, string][]) : []),
+      ...span(mine),
+    ],
+    links: [[esc(lab.homepage), 'Website', true], ...(lab.news ? ([[esc(lab.news), 'News page', true]] as [string, string, boolean][]) : []), ...feedLinks(query)],
+    query,
+    side: models.length > 0 ? `<div><h2 class="caption side-head">Models</h2><ul class="jump">${models.map((f) => `<li><a href="/models/${esc(f.id)}/">${esc(f.name)}<span class="n">${fmt(count.get(f.id) ?? 0)}</span></a></li>`).join('')}</ul></div>` : '',
+    entries: mine,
+  });
+}
+
+/** One model family: its lab, its kind, and every announcement about it. */
+export function renderModel(family: Family, entries: readonly Entry[]): string {
+  const id = family.id;
+  const lab = LAB_BY_ID.get(family.lab);
+  const mine = entries.filter((e) => e.models.includes(id));
+  const weights = mine.find((e) => e.type === 'model' && e.weights)?.weights;
+  const siblings = new Map<string, number>();
+  for (const e of entries) if (e.lab === family.lab) for (const m of e.models) if (m !== id) siblings.set(m, (siblings.get(m) ?? 0) + 1);
+  const others = FAMILIES.filter((f) => siblings.has(f.id)).sort((a, b) => (siblings.get(b.id) ?? 0) - (siblings.get(a.id) ?? 0)).slice(0, 12);
+  const query = `?scope=all&model=${id}`;
+  return topicPage({
+    up: [`/labs/${esc(family.lab)}/`, lab?.name ?? family.lab],
+    name: family.name,
+    lede: `${labelOf(KINDS, family.kind)} models from ${esc(lab?.name ?? family.lab)}.`,
+    facts: [
+      ['Lab', `<a href="/labs/${esc(family.lab)}/">${esc(lab?.name ?? family.lab)}</a>`],
+      ['Kind', labelOf(KINDS, family.kind)],
+      ['Weights', weights ? `${mark(weights)}${labelOf(WEIGHTS, weights)}` : 'Not stated'],
+      ...span(mine),
+    ],
+    links: feedLinks(query),
+    query,
+    side: others.length > 0 ? `<div><h2 class="caption side-head">Other ${esc(lab?.name ?? '')} models</h2><ul class="jump">${others.map((f) => `<li><a href="/models/${esc(f.id)}/">${esc(f.name)}<span class="n">${fmt(siblings.get(f.id) ?? 0)}</span></a></li>`).join('')}</ul></div>` : '',
+    entries: mine,
   });
 }
 

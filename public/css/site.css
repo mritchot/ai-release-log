@@ -1379,3 +1379,50 @@ a.tag:hover {
     transition-delay: 0s !important;
   }
 }
+
+/* --- lab and model pages --- */
+
+.crumb a {
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.crumb a:hover {
+  color: var(--ai);
+}
+
+.facts {
+  display: grid;
+  max-inline-size: 18.75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.6rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.facts dt {
+  color: var(--ink-soft);
+}
+
+.facts dd {
+  margin: 0;
+  text-align: end;
+}
+
+.lead .links {
+  margin-block-start: 0;
+}
+
+.side-head {
+  margin-block-end: 0.75rem;
+  color: var(--ink-soft);
+}
+
+.facts .mark {
+  margin-inline-end: 0.4em;
+}

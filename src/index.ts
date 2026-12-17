@@ -3,11 +3,11 @@
 import { collectAll, loadStates } from './collect.ts';
 import type { Env } from './env.ts';
 import { classify } from './classify.ts';
-import { topics } from './families.ts';
+import { FAMILY_BY_ID, topics } from './families.ts';
 import { atom, feedItems, rss } from './feeds.ts';
-import { SOURCES } from './labs.ts';
+import { LAB_BY_ID, SOURCES } from './labs.ts';
 import { applyFilters, countOptions, parseFilters, resolve, toQuery, topicOptions, unknownFilter } from './filter.ts';
-import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLabs, renderNotFound } from './render.ts';
+import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
 import { send } from './email.ts';
 import { browserOf, isBot, parseHit, prune, readerOf, record, referrerHost, sourceAlert, type Visit, weeklyReport } from './stats.ts';
@@ -136,6 +136,17 @@ export default {
     }
     const origin = env.SITE_URL.replace(/\/$/, '');
     const now = Math.floor(Date.now() / 1000);
+
+    const topic = /^\/(labs|models)\/([a-z0-9-]{1,60})\/$/.exec(url.pathname);
+    if (topic) {
+      const { entries } = await load(env);
+      const [, kind, id = ''] = topic;
+      const lab = LAB_BY_ID.get(id);
+      if (kind === 'labs' && lab && SOURCES.some((s) => s.lab === id)) return respond(request, renderLab(lab, entries), 'text/html', 60);
+      const family = FAMILY_BY_ID.get(id);
+      if (kind === 'models' && family) return respond(request, renderModel(family, entries), 'text/html', 60);
+      return respond(request, renderNotFound(), 'text/html', 60, 404);
+    }
 
     switch (url.pathname) {
       case '/': {
