@@ -14,7 +14,7 @@ let failed = 0;
 
 for (const s of SOURCES.filter((x) => ids.length === 0 || ids.some((i) => x.id.includes(i)))) {
   try {
-    let res = await fetch(s.url, { headers: ua, signal: AbortSignal.timeout(20_000) });
+    let res = await fetch(s.url, { ...(s.post ? { method: 'POST', body: s.post } : {}), headers: { ...ua, ...(s.post ? { 'content-type': 'application/json' } : {}) }, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     let body = await res.text();
     if (s.follow) {

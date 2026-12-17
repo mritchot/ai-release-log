@@ -24,7 +24,8 @@ import {
   type WeightsChoice,
 } from './filter.ts';
 import { FEED_DAYS, FEED_MAX, FEED_MIN } from './feeds.ts';
-import { ALIASES, FRONTIER_NOTE, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
+import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
+import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME } from './site.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
@@ -339,9 +340,15 @@ const OPENNESS: Record<Lab['openness'], string> = {
   none: 'No public models yet',
 };
 
+/** The rule for the frontier group, above its labs. */
+const frontierNote = (): string =>
+  `A lab is frontier when its best model matches or beats every model that was already out 12 months before the review, within the margin of error. Scores are from the <a href="https://epoch.ai/benchmarks/eci" ${ext}>Epoch Capabilities Index</a> by Epoch AI (<a href="https://creativecommons.org/licenses/by/4.0/" ${ext}>CC BY</a>), read on ${longDay(REVIEWED)}, with the margin of error in parentheses. The score to match was ${BAR.score.toFixed(1)}, from ${esc(BAR.model)}.</p>
+<p>The list is reviewed every quarter. A lab joins at the first review it passes and leaves after it misses two in a row. The changelog shows these labs by default.`;
+
 function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, number>, anchor: boolean): string {
   const sources = SOURCES.filter((s) => s.lab === lab.id);
   const n = counts.get(lab.id) ?? 0;
+  const best = FRONTIER[lab.id];
   const list = sources
     .map((s) => {
       const st = states.get(s.id);
@@ -353,6 +360,7 @@ function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, 
   const facts = [
     lab.country ? esc(countryName(lab.country)) : '',
     `${marks}${OPENNESS[lab.openness]}`,
+    best && !anchor ? `${esc(best.model)}: ${best.score.toFixed(1)} (${best.low.toFixed(1)} to ${best.high.toFixed(1)})` : '',
   ].filter(Boolean);
   const link =
     sources.length > 0
@@ -370,7 +378,7 @@ ${sources.length > 0 ? `<ul class="sources caption">${list}</ul>` : ''}</li>`;
 export function renderLabs(states: Map<string, SourceState>, counts: Map<string, number>): string {
   const byName = (a: Lab, b: Lab): number => a.name.localeCompare(b.name);
   const groups: { id: string; title: string; note: string; labs: Lab[] }[] = [
-    { id: 'frontier', title: 'Frontier', note: FRONTIER_NOTE, labs: LABS.filter((l) => l.frontier).sort(byName) },
+    { id: 'frontier', title: 'Frontier', note: frontierNote(), labs: LABS.filter((l) => l.frontier).sort(byName) },
     { id: 'all', title: 'All', note: 'Every lab this site knows, the frontier labs included.', labs: [...LABS].sort(byName) },
   ];
   return shell({

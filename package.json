@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "wrangler d1 migrations apply ai-lab-releases --local && wrangler dev --port 8790 --test-scheduled",
     "collect:local": "curl -fsS 'http://localhost:8790/__scheduled?cron=*/5+*+*+*+*'",
+    "frontier": "node --no-warnings --experimental-strip-types scripts/frontier.mjs",
     "check": "tsc -p tsconfig.json",
     "test": "node scripts/run-tests.mjs",
     "build": "npm run check && npm test"

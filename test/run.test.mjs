@@ -124,3 +124,17 @@ test('broken pages are read in good time', () => {
     assert.ok(performance.now() - began < 8000, `${s.id} took ${Math.round(performance.now() - began)} ms`);
   }
 });
+
+test('a list that answers only to POST gets its request, and its day is the one in Beijing', async () => {
+  const env = database();
+  const source = SOURCES.find((s) => s.id === 'tencent-research');
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (url !== source.url) return new Response('', { status: 404 });
+    sent.push([init.method, init.body]);
+    return new Response(JSON.stringify({ data: { list: [{ id: 7, title: 'Introducing Hy9', customUrl: 'hy9', displayPublishTime: Date.UTC(2026, 11, 14, 16) / 1000 }] } }));
+  };
+  await collectAll(env, NOW, Infinity);
+  assert.deepEqual(sent, [['POST', source.post]]);
+  assert.deepEqual(env.rows('SELECT url, published FROM entries'), [{ url: 'https://hy.tencent.com/research/hy9?langVersion=en', published: Date.UTC(2026, 11, 15) / 1000 }]);
+});

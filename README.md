@@ -2,9 +2,11 @@
 
 Announcements from AI labs in one list, collected from the labs' own sites.
 
-The default view shows the twelve frontier labs: those whose best model
-scored highest on the Artificial Analysis Intelligence Index on the date
-given on the Labs page. "All" shows every lab the collector follows.
+The default view shows the frontier labs. A lab is frontier when its best
+model matches or beats every model that was already out 12 months earlier,
+within the margin of error. Scores come from the Epoch Capabilities Index, and
+the list is reviewed every quarter. The Labs page gives the scores and the
+date. "All" shows every lab the collector follows.
 
 ## Filters
 

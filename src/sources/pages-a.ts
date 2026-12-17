@@ -2,7 +2,7 @@
  *  their posts to the browser as JSON; the rest are read from the markup. */
 import { flight, item, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
-import { plain, plainMarkdown } from '../util.ts';
+import { isoDay, plain, plainMarkdown } from '../util.ts';
 import { arr, rec, slug, str, textAt } from './shared.ts';
 
 type Page = Pick<Source, 'url'>;
@@ -177,6 +177,24 @@ function mimoUpdates(body: string, source: Page): RawItem[] {
 const tagged = (v: unknown): string[] => arr(v).map((t) => str(t).toLowerCase()).filter(Boolean);
 
 const reflectionPosts = read(/\{"id":"[^"]+","title":/g, (o) => ({ url: str(o.href), title: str(o.title), date: str(o.date), summary: text(o.excerpt), tags: tagged(o.tags) }));
+
+/** Tencent's list gives each day as midnight in Beijing. */
+function hyPosts(body: string): RawItem[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  return present(
+    arr(rec(rec(data).data).list).map((v) => {
+      const o = rec(v);
+      const at = Number(o.displayPublishTime);
+      if (!Number.isFinite(at) || at <= 0) return null;
+      return item({ url: `/research/${encodeURIComponent(str(o.customUrl) || String(Number(o.id)))}?langVersion=en`, title: str(o.title), date: isoDay(at + 8 * 3600), summary: plain(str(o.desc)), tags: [] }, 'https://hy.tencent.com/');
+    }),
+  );
+}
 
 /** The date on the board, not the day the post was entered. */
 function lgPosts(body: string): RawItem[] {
@@ -356,6 +374,11 @@ export const PAGES_A: readonly Source[] = [
     keep: (i) => !has(i, 'archive') && !/ x arcee\b/i.test(i.title) && !GUIDE.test(i.title),
   },
 
+  // Tencent Hy
+  {
+    id: 'tencent-research', lab: 'tencent', name: 'Hy research and model launches', page: 'https://hy.tencent.com/research', parse: hyPosts, type: 'research', hosts: ['hy.tencent.com'],
+    url: 'https://api.hunyuan.tencent.com/api/blog/publicList', post: '{"pageNum":1,"pageSize":30,"renderType":0,"lang":"en"}',
+  },
   // LG AI Research
   {
     id: 'lg-ai-research-news', lab: 'lg-ai-research', name: 'News and research blog', page: 'https://www.lgresearch.ai/news', parse: lgPosts, type: 'company', hosts: ['lgresearch.ai'],

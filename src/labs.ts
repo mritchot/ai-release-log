@@ -1,29 +1,24 @@
 /** The labs this site knows. Openness is the lab as a whole; each
  *  announcement carries its own. */
+import { FRONTIER } from './frontier.ts';
 import { SOURCES } from './sources.ts';
 import type { Lab } from './types.ts';
 
 export { SOURCES };
 
-/** HTML shown above the frontier group on the Labs page. */
-export const FRONTIER_NOTE =
-  'The twelve labs whose best model scored highest on the <a href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noopener">Artificial Analysis Intelligence Index</a> on December 17, 2026. The changelog shows these labs by default.';
-
-export const LABS: readonly Lab[] = [
-  { id: 'anthropic', name: 'Anthropic', country: 'US', homepage: 'https://www.anthropic.com/', news: 'https://www.anthropic.com/news', openness: 'closed', focus: 'Claude models', frontier: true },
-  { id: 'openai', name: 'OpenAI', country: 'US', homepage: 'https://openai.com/', news: 'https://openai.com/news/', openness: 'both', focus: 'GPT models and ChatGPT', frontier: true },
-  { id: 'google', name: 'Google', country: 'US', homepage: 'https://deepmind.google/', news: 'https://deepmind.google/blog/', openness: 'both', focus: 'Gemini and Gemma models', frontier: true },
-  { id: 'meta', name: 'Meta', country: 'US', homepage: 'https://research.meta.ai/', news: 'https://research.meta.ai/blog/', openness: 'both', focus: 'Muse models', frontier: true },
-  { id: 'minimax', name: 'MiniMax', country: 'CN', homepage: 'https://www.minimax.io/', news: 'https://www.minimax.io/news', openness: 'both', focus: 'MiniMax language, video and speech models', frontier: true },
-  { id: 'kimi', name: 'Moonshot AI (Kimi)', country: 'CN', homepage: 'https://www.kimi.com/', news: 'https://www.kimi.com/en/blog/', openness: 'both', focus: 'Kimi models', frontier: true },
-  { id: 'alibaba', name: 'Alibaba (Qwen)', country: 'CN', homepage: 'https://qwen.ai/', news: 'https://qwen.ai/blog', openness: 'both', focus: 'Qwen and Wan models', frontier: true },
-  { id: 'zai', name: 'Z.ai', country: 'CN', homepage: 'https://z.ai/', news: 'https://www.zhipuai.cn/en/research', openness: 'both', focus: 'GLM models', frontier: true },
-  { id: 'deepseek', name: 'DeepSeek', country: 'CN', homepage: 'https://www.deepseek.com/', news: 'https://www.deepseek.com/en/news/', openness: 'open', focus: 'DeepSeek models', frontier: true },
-  { id: 'stepfun', name: 'StepFun', country: 'CN', homepage: 'https://www.stepfun.com/', news: 'https://www.stepfun.com/news', openness: 'both', focus: 'Step language, speech and image models', frontier: true },
-  { id: 'amazon', name: 'Amazon', country: 'US', homepage: 'https://www.amazon.science/', news: 'https://www.aboutamazon.com/news/tag/artificial-intelligence', openness: 'both', focus: 'Nova and Ergo models', frontier: true },
-  { id: 'spacexsi', name: 'SpaceX Super Intelligence', country: 'US', homepage: 'https://spacexsi.com/', news: 'https://spacexsi.com/news', openness: 'closed', focus: 'Grok models; formerly xAI', frontier: true },
-
-  // also on the leaderboard
+const ALL: readonly Lab[] = [
+  { id: 'anthropic', name: 'Anthropic', country: 'US', homepage: 'https://www.anthropic.com/', news: 'https://www.anthropic.com/news', openness: 'closed', focus: 'Claude models' },
+  { id: 'openai', name: 'OpenAI', country: 'US', homepage: 'https://openai.com/', news: 'https://openai.com/news/', openness: 'both', focus: 'GPT models and ChatGPT' },
+  { id: 'google', name: 'Google', country: 'US', homepage: 'https://deepmind.google/', news: 'https://deepmind.google/blog/', openness: 'both', focus: 'Gemini and Gemma models' },
+  { id: 'meta', name: 'Meta', country: 'US', homepage: 'https://research.meta.ai/', news: 'https://research.meta.ai/blog/', openness: 'both', focus: 'Muse models' },
+  { id: 'minimax', name: 'MiniMax', country: 'CN', homepage: 'https://www.minimax.io/', news: 'https://www.minimax.io/news', openness: 'both', focus: 'MiniMax language, video and speech models' },
+  { id: 'kimi', name: 'Moonshot AI (Kimi)', country: 'CN', homepage: 'https://www.kimi.com/', news: 'https://www.kimi.com/en/blog/', openness: 'both', focus: 'Kimi models' },
+  { id: 'alibaba', name: 'Alibaba (Qwen)', country: 'CN', homepage: 'https://qwen.ai/', news: 'https://qwen.ai/blog', openness: 'both', focus: 'Qwen and Wan models' },
+  { id: 'zai', name: 'Z.ai', country: 'CN', homepage: 'https://z.ai/', news: 'https://www.zhipuai.cn/en/research', openness: 'both', focus: 'GLM models' },
+  { id: 'deepseek', name: 'DeepSeek', country: 'CN', homepage: 'https://www.deepseek.com/', news: 'https://www.deepseek.com/en/news/', openness: 'open', focus: 'DeepSeek models' },
+  { id: 'stepfun', name: 'StepFun', country: 'CN', homepage: 'https://www.stepfun.com/', news: 'https://www.stepfun.com/news', openness: 'both', focus: 'Step language, speech and image models' },
+  { id: 'amazon', name: 'Amazon', country: 'US', homepage: 'https://www.amazon.science/', news: 'https://www.aboutamazon.com/news/tag/artificial-intelligence', openness: 'both', focus: 'Nova and Ergo models' },
+  { id: 'spacexsi', name: 'SpaceX Super Intelligence', country: 'US', homepage: 'https://spacexsi.com/', news: 'https://spacexsi.com/news', openness: 'closed', focus: 'Grok models; formerly xAI' },
   { id: 'ai21-labs', name: 'AI21 Labs', country: 'IL', homepage: 'https://www.ai21.com/', news: 'https://www.ai21.com/blog/', openness: 'open', focus: 'Jamba language models and enterprise post-training' },
   { id: 'ai9stars', name: 'AI9Stars', country: '', homepage: 'https://huggingface.co/ai9stars', news: '', openness: 'open', focus: 'Small open language models (G9v3)' },
   { id: 'ai2', name: 'Ai2 (Allen Institute for AI)', country: 'US', homepage: 'https://allenai.org/', news: 'https://allenai.org/blog', openness: 'open', focus: 'Fully open language and multimodal research models' },
@@ -69,8 +64,6 @@ export const LABS: readonly Lab[] = [
   { id: 'trillion-labs', name: 'Trillion Labs', country: 'KR', homepage: 'https://trillionlabs.co/', news: '', openness: 'open', focus: 'Korean language models and industrial AI' },
   { id: 'upstage', name: 'Upstage', country: 'KR', homepage: 'https://www.upstage.ai/', news: 'https://www.upstage.ai/blog', openness: 'both', focus: 'Solar language models and document AI' },
   { id: 'xiaomi', name: 'Xiaomi MiMo', country: 'CN', homepage: 'https://mimo.xiaomi.com/', news: 'https://mimo.xiaomi.com/#blog', openness: 'open', focus: 'MiMo language, speech and agent models' },
-
-  // not on the leaderboard
   { id: 'bytedance-seed', name: 'ByteDance Seed', country: 'CN', homepage: 'https://seed.bytedance.com/en/', news: 'https://seed.bytedance.com/en/', openness: 'both', focus: 'Language, image, video, audio and 3D models' },
   { id: 'apple', name: 'Apple', country: 'US', homepage: 'https://machinelearning.apple.com/', news: 'https://machinelearning.apple.com/', openness: 'both', focus: 'On-device and server foundation models, ML research' },
   { id: 'hugging-face', name: 'Hugging Face', country: 'US', homepage: 'https://huggingface.co', news: 'https://huggingface.co/blog', openness: 'open', focus: 'Open small models, robotics models, model hub' },
@@ -175,6 +168,14 @@ export const LABS: readonly Lab[] = [
   { id: 'mixedbread', name: 'Mixedbread', country: 'US', homepage: 'https://www.mixedbread.com/', news: 'https://www.mixedbread.com/blog', openness: 'both', focus: 'Embedding, reranking and search models' },
   { id: 'decart', name: 'Decart', country: 'US', homepage: 'https://decart.ai', news: 'https://docs.platform.decart.ai/changelog', openness: 'both', focus: 'Realtime video models, Lucy and Oasis' },
   { id: 'world-labs', name: 'World Labs', country: 'US', homepage: 'https://www.worldlabs.ai/', news: 'https://www.worldlabs.ai/blog', openness: 'closed', focus: 'World models (Marble, Atlas)' },
+];
+
+const order = Object.keys(FRONTIER);
+
+/** The frontier labs by score, then the others. */
+export const LABS: readonly Lab[] = [
+  ...ALL.filter((l) => order.includes(l.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).map((l) => ({ ...l, frontier: true })),
+  ...ALL.filter((l) => !order.includes(l.id)),
 ];
 
 /** Former and common names, searched with the lab's own. */

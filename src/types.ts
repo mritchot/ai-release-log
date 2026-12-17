@@ -63,6 +63,8 @@ export interface Source {
   name: string;
   /** The address the collector reads. */
   url: string;
+  /** JSON to send, for a list that answers only to POST. */
+  post?: string;
   /** The page a reader would open, when it differs from `url`. */
   page?: string;
   /** Reads the response body into items. */
@@ -98,6 +100,6 @@ export interface Lab {
   openness: Openness;
   /** What it makes, in a few words. */
   focus: string;
-  /** One of the twelve labs in the default view. */
+  /** In the default view. Set from src/frontier.ts. */
   frontier?: boolean;
 }

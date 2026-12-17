@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { FAMILIES, PRODUCTS, topics } from '../src/families.ts';
 import { atom, feedItems, rss } from '../src/feeds.ts';
 import { applyFilters, countOptions, parseFilters, resolve, topicOptions, toQuery, unknownFilter, without } from '../src/filter.ts';
+import { BAR, FRONTIER } from '../src/frontier.ts';
 import { LABS, LAB_BY_ID, SOURCES } from '../src/labs.ts';
 import { MAX_SHOW, renderChangelog, renderContact, renderFeeds, renderLabs } from '../src/render.ts';
 
@@ -15,9 +16,12 @@ const entry = (over = {}) => ({
 const page = (matches, f, over = {}) => renderChangelog({ filters: f, matches, counts: countOptions(matches, f, NOW), topics: topicOptions(matches, f), show: 40, checked: NOW, ...over });
 const filters = (q = '') => parseFilters(new URLSearchParams(q));
 
-test('labs: unique ids, twelve frontier labs, every source belongs to a lab', () => {
+test('labs: unique ids, the reviewed frontier labs, every source belongs to a lab', () => {
   assert.equal(new Set(LABS.map((l) => l.id)).size, LABS.length);
-  assert.equal(LABS.filter((l) => l.frontier).length, 12);
+  assert.deepEqual(LABS.filter((l) => l.frontier).map((l) => l.id), Object.keys(FRONTIER));
+  const scores = Object.values(FRONTIER);
+  assert.deepEqual(scores.map((s) => s.score), scores.map((s) => s.score).sort((a, b) => b - a));
+  for (const [id, s] of Object.entries(FRONTIER)) assert.ok(s.low < s.score && s.score < s.high && (s.high >= BAR.score || s.missed === 1), id);
   assert.equal(new Set(SOURCES.map((s) => s.id)).size, SOURCES.length);
   for (const s of SOURCES) {
     assert.ok(LAB_BY_ID.has(s.lab), s.id);
@@ -32,7 +36,7 @@ test('query string: default is empty, unknown values go, round trip', () => {
   assert.equal(toQuery(filters('weights=open&weights=nope&type=model&lab=zzz&days=8')), '?weights=open&type=model');
   const q = '?scope=all&lab=mistral&weights=open&type=model&stage=ga&country=FR&days=30&q=large+4';
   assert.equal(toQuery(filters(q)), q);
-  assert.equal(filters('lab=mistral').scope, 'all');
+  assert.equal(filters('lab=cohere').scope, 'all');
   assert.equal(toQuery(without(filters('weights=open&type=model'), 'type', 'model')), '?weights=open');
 });
 
@@ -40,7 +44,7 @@ test('filters: any value within a group, every group, all search words', () => {
   const list = [
     entry({ id: 'a', type: 'model', weights: 'open', lab: 'deepseek', title: 'DeepSeek V5' }),
     entry({ id: 'b', type: 'model', weights: 'closed', title: 'GPT-7', published: NOW - 40 * 86400 }),
-    entry({ id: 'c', lab: 'mistral', type: 'model', weights: 'open' }),
+    entry({ id: 'c', lab: 'cohere', type: 'model', weights: 'open' }),
   ];
   const ids = (q) => applyFilters(list, filters(q), NOW).map((e) => e.id).join('');
   assert.equal(ids(''), 'ab');
@@ -120,7 +124,7 @@ test('feeds refuse a facet with no known value', () => {
   assert.equal(wrong('lab=xai'), 'lab');
   assert.equal(wrong('lab=OpenAI&country=cn'), null);
   assert.equal(wrong('lab=openai,xai'), 'lab');
-  assert.equal(wrong('scope=frontier&lab=mistral'), 'lab');
+  assert.equal(wrong('scope=frontier&lab=cohere'), 'lab');
   assert.equal(wrong('lab=openai&show=80'), null);
   assert.equal(wrong('weights='), null);
   assert.equal(wrong('models=claude-opus'), 'models');
@@ -212,14 +216,14 @@ test('filter by model and product, with the lab they belong to', () => {
     entry({ id: 'a', lab: 'anthropic', models: ['claude-opus', 'claude-sonnet'], products: ['claude-code'] }),
     entry({ id: 'b', lab: 'anthropic', models: ['claude-sonnet'] }),
     entry({ id: 'c', models: ['gpt-6'], products: ['codex'] }),
-    entry({ id: 'd', lab: 'mistral', models: ['voxtral'] }),
+    entry({ id: 'd', lab: 'cohere', models: ['rerank'] }),
   ];
   const ids = (q) => applyFilters(list, filters(q), NOW).map((e) => e.id).join('');
   assert.equal(ids('model=claude-sonnet'), 'ab');
   assert.equal(ids('model=claude-opus&model=gpt-6'), 'ac');
   assert.equal(ids('product=claude-code'), 'a');
-  assert.equal(filters('model=voxtral').scope, 'all');
-  assert.deepEqual(filters('scope=frontier&model=voxtral&model=gpt-6').model, ['gpt-6']);
+  assert.equal(filters('model=rerank').scope, 'all');
+  assert.deepEqual(filters('scope=frontier&model=rerank&model=gpt-6').model, ['gpt-6']);
   assert.deepEqual(topicOptions(list, filters()).model.map((o) => o.value), ['claude-sonnet', 'claude-opus', 'gpt-6']);
   assert.deepEqual(topicOptions(list, filters('lab=openai')).product.map((o) => o.value), ['codex']);
   assert.match(page(list, filters('lab=openai&model=claude-opus')), /value="claude-opus" checked/);

@@ -157,7 +157,9 @@ async function read(res: Response): Promise<string> {
 
 /** Reads an address of the source. A redirect to another site is refused. */
 async function get(url: string, source: Source, headers: Record<string, string> = {}): Promise<Response> {
-  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT, accept: '*/*', ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const post = url === source.url && source.post ? { method: 'POST', body: source.post } : {};
+  const type: Record<string, string> = source.post ? { 'content-type': 'application/json' } : {};
+  const res = await fetch(url, { ...post, headers: { 'user-agent': USER_AGENT, accept: '*/*', ...type, ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.url && new URL(res.url).hostname !== new URL(url).hostname && !onHost(res.url, source)) {
     await res.body?.cancel();
     throw new Error(`redirected to ${new URL(res.url).hostname}`);
