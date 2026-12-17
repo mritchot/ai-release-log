@@ -1,8 +1,7 @@
 /** Whole collection runs, against the real schema and made-up responses. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { database } from './db.mjs';
 import { collectAll, RUN_SIZE } from '../src/collect.ts';
 import { SOURCES } from '../src/sources.ts';
 
@@ -10,16 +9,6 @@ console.log = () => {};
 console.warn = () => {};
 const NOW = Math.floor(Date.UTC(2026, 11, 17) / 1000);
 
-/** The part of D1 the collector uses. */
-function database() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
-  const statement = (sql, args = []) => {
-    const named = Object.fromEntries(args.map((v, i) => [`?${i + 1}`, v]).filter(([k]) => new RegExp(`\\${k}(?!\\d)`).test(sql)));
-    return { bind: (...a) => statement(sql, a), run: async () => db.prepare(sql).run(named), all: async () => ({ results: db.prepare(sql).all(named) }), first: async () => db.prepare(sql).get(named) ?? null };
-  };
-  return { DB: { prepare: (sql) => statement(sql), batch: async (list) => { for (const s of list) await s.run(); } }, rows: (sql) => db.prepare(sql).all().map((r) => ({ ...r })) };
-}
 
 /** Answers the addresses given, and 404 for every other source. */
 function serve(pages) {

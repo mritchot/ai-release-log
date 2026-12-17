@@ -1,3 +1,21 @@
+/* Counts this page view once a person interacts with the page: a wheel turn,
+   tap, key press or pointer movement. Sends the address and the referrer,
+   nothing else; sets no cookie and stores nothing. */
+(function () {
+  'use strict';
+  if (navigator.webdriver) return;
+  var events = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart'];
+  function send(e) {
+    if (!e.isTrusted) return;
+    events.forEach(function (n) { removeEventListener(n, send, true); });
+    var body = new URLSearchParams({ p: location.pathname + location.search, r: document.referrer });
+    if (!(navigator.sendBeacon && navigator.sendBeacon('/hit', body))) {
+      fetch('/hit', { method: 'POST', body: body, keepalive: true }).catch(function () {});
+    }
+  }
+  events.forEach(function (n) { addEventListener(n, send, { capture: true, passive: true }); });
+})();
+
 /* The timeline: which day is current, and which rings its dot has passed.
    Without this script the dates still hold their place; only the shading
    is missing. */

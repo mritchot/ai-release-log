@@ -10,8 +10,12 @@
   "preview_urls": false,
   "vars": {
     // Absolute links in the feeds. Set to https://ailabreleases.com before deploying.
-    "SITE_URL": "http://localhost:8790"
+    "SITE_URL": "http://localhost:8790",
+    // Alerts and the weekly report. The sender's domain needs Email Routing;
+    // ALERT_TO and VISITOR_SALT are secrets (`wrangler secret put`).
+    "EMAIL_FROM": "stats@ritchot.me"
   },
+  "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
     {
       "binding": "DB",
@@ -24,5 +28,6 @@
   // Every 5 minutes a third of the sources, so each is read every 15 minutes.
   // Needs Workers Paid: a run makes more requests than the Free plan allows.
   "limits": { "cpu_ms": 30000 },
-  "triggers": { "crons": ["*/5 * * * *"] }
+  // 01:00 UTC daily: the alert for broken sources and, on Thursdays, the report.
+  "triggers": { "crons": ["*/5 * * * *", "0 1 * * *"] }
 }

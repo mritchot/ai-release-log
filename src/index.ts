@@ -6,9 +6,11 @@ import { classify } from './classify.ts';
 import { topics } from './families.ts';
 import { atom, feedItems, rss } from './feeds.ts';
 import { SOURCES } from './labs.ts';
-import { applyFilters, countOptions, parseFilters, resolve, topicOptions, unknownFilter } from './filter.ts';
+import { applyFilters, countOptions, parseFilters, resolve, toQuery, topicOptions, unknownFilter } from './filter.ts';
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLabs, renderNotFound } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
+import { send } from './email.ts';
+import { browserOf, isBot, parseHit, prune, readerOf, record, referrerHost, sourceAlert, type Visit, weeklyReport } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -71,6 +73,46 @@ async function fresh(env: Env): Promise<Data> {
 const lastCheck = (states: Map<string, SourceState>): number | null => Math.max(0, ...[...states.values()].map((s) => s.lastOk ?? 0)) || null;
 
 /** Answers 304 when the reader already has this body. */
+/** The cron of the daily run: the alert for broken sources, the Thursday
+ *  report and pruning of old visits. 01:00 UTC is 09:00 in Singapore. */
+const DAILY = '0 1 * * *';
+
+async function daily(env: Env, now: number): Promise<void> {
+  const states = await loadStates(env.DB);
+  const site = env.SITE_URL.replace(/\/$/, '');
+  const alert = sourceAlert(states, now, site);
+  if (alert) await send(env, alert, new Date(now * 1000));
+  if (new Date(now * 1000).getUTCDay() === 4) await send(env, await weeklyReport(env.DB, states, now, site), new Date(now * 1000));
+  await prune(env.DB, now);
+}
+
+const countryOf = (request: Request): string | null => {
+  const c = (request.cf as { country?: unknown } | undefined)?.country;
+  return typeof c === 'string' ? c : null;
+};
+
+/** One page view, from the beacon a page sends once a person interacts. */
+async function hit(request: Request, body: string, env: Env, url: URL): Promise<void> {
+  if (!env.VISITOR_SALT) return;
+  const ua = request.headers.get('user-agent');
+  const hints = request.headers.get('sec-ch-ua');
+  // only this site's pages report; a post from elsewhere is forged
+  const site = request.headers.get('sec-fetch-site');
+  if ((site ? site !== 'same-origin' : /Chrome\/|Firefox\//.test(ua ?? '')) || isBot(ua, hints)) return;
+  const report = parseHit(body);
+  if (!report) return;
+  const visit: Visit = { ts: Math.floor(Date.now() / 1000), kind: 'page', path: report.path, referrer: referrerHost(report.referrer, url.hostname), browser: browserOf(ua, hints), country: countryOf(request) };
+  await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
+}
+
+/** One feed reader, once a day per feed address. */
+async function countFeed(request: Request, env: Env, path: string, now: number): Promise<void> {
+  if (!env.VISITOR_SALT) return;
+  const ua = request.headers.get('user-agent');
+  const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request) };
+  await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
+}
+
 function respond(request: Request, body: string, type: string, maxAge: number, status = 200): Response {
   const etag = `W/"${hash(body)}"`;
   const headers = { ...SECURITY, 'content-type': `${type}; charset=utf-8`, 'cache-control': `public, max-age=${maxAge}`, etag };
@@ -81,11 +123,17 @@ function respond(request: Request, body: string, type: string, maxAge: number, s
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === 'POST' && url.pathname === '/hit') {
+      // the body must be read before the answer goes out
+      const body = (await request.text()).slice(0, 4096);
+      ctx.waitUntil(hit(request, body, env, url).catch((err: unknown) => console.error('hit', err)));
+      return new Response(null, { status: 204, headers: { ...SECURITY, 'cache-control': 'no-store' } });
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { ...SECURITY, allow: 'GET, HEAD' } });
     }
-    const url = new URL(request.url);
     const origin = env.SITE_URL.replace(/\/$/, '');
     const now = Math.floor(Date.now() / 1000);
 
@@ -105,6 +153,7 @@ export default {
         if (wrong) return respond(request, `Unknown filter or value: "${wrong}". See ${origin}/feeds/ for the feed addresses.\n`, 'text/plain', 300, 400);
         const { entries, states } = await load(env);
         const filters = parseFilters(url.searchParams);
+        if (request.method === 'GET') ctx.waitUntil(countFeed(request, env, `${url.pathname}${toQuery(filters)}`, now).catch((err: unknown) => console.error('feed count', err)));
         const view = { entries: feedItems(applyFilters(entries, filters, now), now), filters, origin, checked: lastCheck(states) ?? now };
         return url.pathname === '/feed.xml' ? respond(request, rss(view), 'application/rss+xml', 300) : respond(request, atom(view), 'application/atom+xml', 300);
       }
@@ -131,7 +180,9 @@ export default {
     }
   },
 
-  async scheduled(_controller, env, ctx): Promise<void> {
-    ctx.waitUntil(collectAll(env, Math.floor(Date.now() / 1000)).finally(() => { if (cache) cache.at = 0; }));
+  async scheduled(controller, env, ctx): Promise<void> {
+    const now = Math.floor(Date.now() / 1000);
+    if (controller.cron === DAILY) ctx.waitUntil(daily(env, now));
+    else ctx.waitUntil(collectAll(env, now).finally(() => { if (cache) cache.at = 0; }));
   },
 } satisfies ExportedHandler<Env>;

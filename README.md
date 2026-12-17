@@ -48,6 +48,7 @@ Node 22.12 or later (`.nvmrc`).
     npm run dev             # http://localhost:8790, with a local database
     npm run collect:local   # read a third of the sources; run it three times
     npm run build           # type check and tests
+    npm run frontier        # check the frontier list against Epoch's scores
     node scripts/try-sources.mjs [id ...] [--all]   # read sources, print items
 
 ## How it works
@@ -82,6 +83,7 @@ needs Workers Paid.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Announcement titles and summaries belong to the
+MIT. See [LICENSE](LICENSE). How AI was used to build it is in
+[DILIGENCE.md](DILIGENCE.md). Announcement titles and summaries belong to the
 labs that published them. The fonts in `public/fonts` are under the SIL Open
 Font License.
