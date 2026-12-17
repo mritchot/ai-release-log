@@ -1,0 +1,242 @@
+import type { RawItem, Source } from './types.ts';
+import { clip, decodeEntities, parseDate, plain } from './util.ts';
+
+/** The http(s) address of `href` against `base`, without a fragment when
+ *  `keepHash` is false, or null. */
+export function absolute(href: string, base: string): string | null {
+  try {
+    const u = new URL(decodeEntities(href.trim()), base);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Text of the first <name> child, CDATA unwrapped, or ''. */
+function tag(xml: string, name: string): string {
+  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
+  if (!m) return '';
+  const inner = m[1] ?? '';
+  const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(inner);
+  // text outside CDATA is escaped once; inside, it is the HTML itself
+  return cdata ? (cdata[1] ?? '') : decodeEntities(inner);
+}
+
+/** RSS 2.0 and Atom. */
+export function parseFeed(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const out: RawItem[] = [];
+  for (const m of body.matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)) {
+    const xml = m[2] ?? '';
+    const atomLinks = [...xml.matchAll(/<link\b([^>]*?)\/?>/gi)].map((l) => l[1] ?? '');
+    const alt = atomLinks.find((a) => /rel=["']alternate["']/i.test(a)) ?? atomLinks.find((a) => /href=/i.test(a) && !/rel=/i.test(a));
+    const href = /href=["']([^"']+)["']/i.exec(alt ?? '')?.[1] ?? (tag(xml, 'link').trim() || tag(xml, 'guid').trim());
+    const url = absolute(href, source.url);
+    const date = parseDate(tag(xml, 'pubDate') || tag(xml, 'published') || tag(xml, 'dc:date') || tag(xml, 'updated'));
+    const title = plain(tag(xml, 'title'));
+    if (!url || !date || !title) continue;
+    const tags = [...xml.matchAll(/<category\b([^>]*?)(?:\/>|>([\s\S]*?)<\/category>)/gi)]
+      .map((c) => plain((c[2] ?? '').replace(/<!\[CDATA\[|\]\]>/g, '') || (/term=["']([^"']+)["']/i.exec(c[1] ?? '')?.[1] ?? '')).toLowerCase())
+      .filter(Boolean);
+    const summary = plain(tag(xml, 'description') || tag(xml, 'summary') || tag(xml, 'content:encoded') || tag(xml, 'content'));
+    out.push({ url, title, summary: clip(summary), ...date, tags });
+  }
+  return out;
+}
+
+/** The page's own description, from its meta tags. */
+export function parseDescription(html: string): string {
+  const head = html.slice(0, 400_000);
+  for (const name of ['og:description', 'description', 'twitter:description']) {
+    for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
+      const t = m[0];
+      if (!new RegExp(`(?:name|property)=["']${name}["']`, 'i').test(t)) continue;
+      const content = /content="([^"]*)"/i.exec(t)?.[1] ?? /content='([^']*)'/i.exec(t)?.[1];
+      if (content?.trim()) return clip(plain(decodeEntities(content)));
+    }
+  }
+  return '';
+}
+
+/** The data a Next.js page streams into itself, as one string. */
+export function flight(html: string): string {
+  let out = '';
+  for (const m of html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)) {
+    try {
+      out += JSON.parse(m[1] ?? '""') as string;
+    } catch {
+      // a chunk that is not valid JSON holds nothing to read
+    }
+  }
+  return out;
+}
+
+/** The body of a JSON string literal, as text. */
+export function unquote(inner: string): string {
+  try {
+    return JSON.parse(`"${inner}"`) as string;
+  } catch {
+    return inner;
+  }
+}
+
+/** Each JSON object in `text` that begins where `start` matches. */
+export function objects(text: string, start: RegExp): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const m of text.matchAll(start)) {
+    const from = m.index ?? 0;
+    let depth = 0;
+    let quoted = false;
+    for (let i = from; i < text.length; i += 1) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '\\') i += 1;
+        else if (c === '"') quoted = false;
+        continue;
+      }
+      if (c === '"') quoted = true;
+      else if (c === '{') depth += 1;
+      else if (c === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            out.push(JSON.parse(text.slice(from, i + 1)) as Record<string, unknown>);
+          } catch {
+            // not an object on its own
+          }
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** An item from loose field values, or null when one is unusable. */
+export function item(
+  f: { url: string; title: string; date: string; summary?: string; tags?: string[]; key?: string },
+  base: string,
+): RawItem | null {
+  const url = absolute(f.url, base);
+  const date = parseDate(f.date);
+  const title = plain(f.title);
+  return url && date && title ? { url, title, summary: clip(plain(f.summary ?? '')), ...date, tags: f.tags ?? [], ...(f.key ? { key: f.key } : {}) } : null;
+}
+
+export const present = (items: (RawItem | null)[]): RawItem[] => items.filter((i): i is RawItem => i !== null);
+
+/** Every match of `pattern` that gives a usable address, title and date.
+ *  The pattern names its groups url, title, date and, optionally, summary. */
+export function parsePattern(
+  text: string,
+  base: string,
+  pattern: RegExp,
+  opts: { json?: boolean; tags?: string[] } = {},
+): RawItem[] {
+  const out: RawItem[] = [];
+  const read = (s: string | undefined): string => plain(opts.json ? unquote(s ?? '') : (s ?? ''));
+  for (const m of text.matchAll(pattern)) {
+    const g = m.groups ?? {};
+    const url = absolute(opts.json ? unquote(g.url ?? '') : (g.url ?? ''), base);
+    const date = parseDate(read(g.date));
+    const title = read(g.title);
+    if (!url || !date || !title) continue;
+    out.push({ url, title, summary: clip(read(g.summary)), ...date, tags: opts.tags ?? [] });
+  }
+  return out;
+}
+
+/** Draft, encoder and prompt-rewriting models that ship beside a release. */
+const HELPER = /^(?:eagle3?|dflash|dspark|sae)[-_]|(?:^|[-_])(?:P?-?EAGLE3?|PE|SAE|DFlash\d?|DSpark)(?:$|[-_])|-nfe\d/i;
+
+interface HubModel {
+  id?: unknown;
+  createdAt?: unknown;
+  tags?: unknown;
+  pipeline_tag?: unknown;
+  private?: unknown;
+}
+
+/** Suffixes that mark another file format, precision or training stage of
+ *  the same model, not a release of its own. */
+const VARIANT =
+  /[-_.](?:fp8|fp16|bf16|fp4|nf4|int4|int8|w4a16|w8a8|[qt]?\d{1,2}bit|\d{1,2}bit|gguf|gptq|awq|mlx|onnx|nvfp4|mxfp4|mxfp8|autoround|executorch|pte|rl|mopd|exl2|base|instruct|it|chat|thinking|dspark|dflash|eagle3?|draft|assistant|hf|pytorch|qat|q4_0|unquantized)(?=$|[-_.])/gi;
+const SIZE = /[-_.](?:e?\d+(?:\.\d+)?[bm]|a\d+(?:\.\d+)?b)(?=$|[-_.])/gi;
+
+/** The name shared by the variants of one release. */
+export function familyOf(name: string): string {
+  return `${name}`.replace(VARIANT, '').replace(VARIANT, '').replace(SIZE, '').replace(SIZE, '').replace(/[-_.]+$/, '');
+}
+
+const TASKS: Record<string, string> = {
+  'text-generation': 'Text model',
+  'image-text-to-text': 'Vision and language model',
+  'any-to-any': 'Multimodal model',
+  'text-to-image': 'Image model',
+  'image-to-image': 'Image editing model',
+  'text-to-video': 'Video model',
+  'image-to-video': 'Video model',
+  'text-to-speech': 'Speech model',
+  'automatic-speech-recognition': 'Speech recognition model',
+  'audio-text-to-text': 'Audio model',
+  'text-to-audio': 'Audio model',
+  'feature-extraction': 'Embedding model',
+  'sentence-similarity': 'Embedding model',
+  'text-ranking': 'Ranking model',
+  robotics: 'Robotics model',
+  'image-to-3d': '3D model',
+};
+
+/** Hugging Face's public list of an organization's models. Uploads of one
+ *  family within a week, and later uploads in other formats, become a single
+ *  announcement, dated and linked to the first. */
+export function parseHub(body: string): RawItem[] {
+  const list = JSON.parse(body) as HubModel[];
+  if (!Array.isArray(list)) return [];
+  const groups: { family: string; first: number; names: string[]; label: string; url: string; task: string; license: string }[] = [];
+  const models = list
+    .filter((m): m is HubModel & { id: string; createdAt: string } => typeof m.id === 'string' && typeof m.createdAt === 'string' && m.private !== true)
+    .map((m) => ({ ...m, at: Math.floor(Date.parse(m.createdAt) / 1000) }))
+    .filter((m) => Number.isFinite(m.at) && !HELPER.test(m.id.split('/')[1] ?? ''))
+    .sort((a, b) => a.at - b.at);
+  for (const m of models) {
+    const name = m.id.split('/')[1] ?? m.id;
+    const family = familyOf(name).toLowerCase();
+    const tags = Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === 'string') : [];
+    const label = name.replace(VARIANT, '').replace(VARIANT, '').replace(/[-_]+/g, ' ').trim() || name;
+    // the same size again is another format, however late; another size within
+    // a week is the same release
+    const g = groups.find((x) => x.label.toLowerCase() === label.toLowerCase() || (x.family === family && m.at - x.first <= 7 * 86400));
+    if (g) {
+      g.names.push(name);
+      continue;
+    }
+    groups.push({
+      family,
+      first: m.at,
+      names: [name],
+      label,
+      url: `https://huggingface.co/${m.id}`,
+      task: TASKS[String(m.pipeline_tag)] ?? 'Model',
+      license: tags.find((t) => t.startsWith('license:'))?.slice(8) ?? '',
+    });
+  }
+  return groups.map((g) => {
+    const license = g.license && !['other', 'unknown'].includes(g.license) ? `${licenseName(g.license)} license` : 'Custom license';
+    const others = g.names.length - 1;
+    const also = others > 0 ? ` ${others + 1} versions uploaded, including ${g.names[1]}.` : '';
+    return {
+      url: g.url,
+      title: `${g.label} weights on Hugging Face`,
+      summary: `${g.task} with downloadable weights. ${license}.${also}`,
+      published: g.first,
+      hasTime: true,
+      tags: ['open weights'],
+      key: `${g.family}-${new Date(g.first * 1000).toISOString().slice(0, 10)}`,
+    };
+  });
+}
+
+function licenseName(id: string): string {
+  const known: Record<string, string> = { mit: 'MIT', 'apache-2.0': 'Apache 2.0', gemma: 'Gemma', 'cc-by-4.0': 'CC BY 4.0', 'cc-by-nc-4.0': 'CC BY-NC 4.0' };
+  return known[id] ?? id;
+}

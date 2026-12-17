@@ -1,0 +1,499 @@
+/** The official pages the collector reads, and how to read each one. Sources
+ *  earlier in the list win when two publish the same address. Patch releases
+ *  of coding tools are left out: they would outnumber everything else. */
+import { flight, item, objects, parseFeed, parseHub, parsePattern, present } from './parse.ts';
+import type { RawItem, Source } from './types.ts';
+import { clip, parseDate, plain, plainMarkdown } from './util.ts';
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const rec = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** The first sentence, as a title for entries that have none. */
+export function firstSentence(text: string, max = 110): string {
+  const m = /^(.+?[a-z0-9)\]”"'])[.:](?=\s|$)/i.exec(text);
+  return clip((m?.[1] ?? text).replace(/\.$/, ''), max).replace(/\.$/, '');
+}
+
+/** A title from the first sentence, and the rest as the summary. */
+function titled(text: string): { title: string; summary: string } {
+  const title = firstSentence(text);
+  const rest = text.startsWith(title) ? text.slice(title.length).replace(/^[.:\s]+/, '') : text;
+  return { title, summary: rest };
+}
+
+// --- Anthropic ---
+
+function claudeChangelog(body: string): RawItem[] {
+  return present(
+    objects(flight(body), /\{"_id":"[^"]+"/g)
+      .filter((o) => o.publishedDate && o.slug)
+      .map((o) =>
+        item(
+          {
+            url: `https://claude.com/changelog/${str(o.slug)}`,
+            title: str(o.title),
+            date: str(o.publishedDate),
+            summary: arr(o.summary)
+              .flatMap((b) => arr(rec(b).children).map((c) => str(rec(c).text)))
+              .join(' '),
+            tags: [str(rec(o.stage).name), ...arr(o.products).map((p) => str(rec(p).name)), ...arr(o.models).map((m) => `model:${str(rec(m).name)}`)]
+              .filter(Boolean)
+              .map((t) => t.toLowerCase()),
+          },
+          'https://claude.com/',
+        ),
+      ),
+  );
+}
+
+function anthropicArticles(body: string): RawItem[] {
+  return present(
+    objects(flight(body), /\{"_id":"[^"]+"/g)
+      // listed articles carry both fields; related-article stubs do not
+      .filter((o) => o.publishedOn && o._updatedAt)
+      .map((o) => {
+        const linked = str(o.linkedUrl);
+        return item(
+          {
+            url: linked || `/${str(o.articleType) || 'news'}/${str(rec(o.slug).current)}`,
+            title: str(o.title),
+            date: str(o.publishedOn).slice(0, 10),
+            summary: str(o.summary) || str(o.seoDescription),
+            tags: [...arr(o.newsCategories).map(str), str(rec(o.topicTag).name), ...arr(o.cardTeams).map((t) => str(rec(t).title))].filter(Boolean).map((t) => t.toLowerCase()),
+          },
+          'https://www.anthropic.com/',
+        );
+      }),
+  );
+}
+
+// --- OpenAI ---
+
+const OPENAI_SKIP_PATH = /openai\.com\/(?:business|academy|ads|form|policies|stories|webinars?)\b/;
+const OPENAI_SKIP_TAG = new Set(['startup', 'story', 'webinar', 'webinars', 'guides', 'ai adoption', 'openai academy', 'openai on openai', 'customer story', 'customer stories']);
+
+export function openaiChangelog(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const page = source.url.replace(/\.md$/, '');
+  const out: (RawItem | null)[] = [];
+  for (const year of body.matchAll(/^## \w+, (\d{4})$([\s\S]*?)(?=^## |(?![\s\S]))/gm)) {
+    for (const m of (year[2] ?? '').matchAll(/^### (\w+ \d{1,2})\n+(.*)\n+([\s\S]*?)(?=^### |(?![\s\S]))/gm)) {
+      const tags = (m[2] ?? '').split('·').map((t) => t.trim().toLowerCase()).filter(Boolean);
+      const text = plainMarkdown(m[3] ?? '');
+      const { title, summary } = titled(text);
+      out.push(item({ url: textAt(page, title), title, date: `${m[1]}, ${year[1]}`, summary, tags, key: `${m[1]} ${year[1]} ${slug(title)}` }, page));
+    }
+  }
+  return present(out);
+}
+
+/** A link that opens the page at the first words of an entry, for pages whose
+ *  entries have no anchor. A browser without text fragments opens the page. */
+const textAt = (page: string, text: string): string => {
+  const words = text.replace(/…$/, '').split(' ').slice(0, 8).join(' ');
+  return `${page}#:~:text=${encodeURIComponent(words).replace(/-/g, '%2D')}`;
+};
+
+const slug = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60);
+
+export function openaiHelp(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const start = body.indexOf('<h1 class="heading-2xl');
+  const article = body.slice(Math.max(0, start), body.indexOf('</article>', Math.max(0, start)));
+  const out: (RawItem | null)[] = [];
+  for (const day of article.matchAll(/<h1>((?:(?!<\/h1>)[\s\S])*)<\/h1>([\s\S]*?)(?=<h1>|(?![\s\S]))/g)) {
+    const date = plain(day[1] ?? '');
+    for (const m of (day[2] ?? '').matchAll(/<h2>([\s\S]*?)<\/h2>([\s\S]*?)(?=<h2>|(?![\s\S]))/g)) {
+      const title = plain(m[1] ?? '');
+      out.push(item({ url: textAt(source.url, title), title, date, summary: m[2], key: slug(`${date} ${title}`) }, source.url));
+    }
+  }
+  return present(out);
+}
+
+function openaiAlignment(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const out: (RawItem | null)[] = [];
+  for (const m of body.replace(/<script\b[\s\S]*?<\/script>/g, '').matchAll(/<a [^>]*href="(\/safety-alignment\/[^"/]+\/)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const inner = m[2] ?? '';
+    const date = /<time dateTime="(\d{4}-\d\d-\d\d)/i.exec(inner)?.[1] ?? '';
+    const texts = [...inner.replace(/<time[\s\S]*?<\/time>/gi, '').matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
+    out.push(item({ url: m[1] ?? '', title: texts[0] ?? '', date, summary: texts[1] ?? '' }, source.url));
+  }
+  return present(out);
+}
+
+// --- Markdown changelogs ---
+
+/** "## December 16, 2026 {#anchor}" sections of "* **Title**: text". */
+export function googleChangelog(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const page = source.url.replace(/\.md$/, '');
+  const out: (RawItem | null)[] = [];
+  for (const s of body.split(/^## /m).slice(1)) {
+    const head = /^([A-Z][a-z]+ \d{1,2}, \d{4})(?:\s*\{#([^}]+)\})?/.exec(s);
+    if (!head) continue;
+    for (const raw of s.slice(head[0].length).split(/^(?:\*|-)\s+/m).slice(1)) {
+      const text = plainMarkdown(raw.replace(/\s+/g, ' ')).replace(/^Release of /, '');
+      const bold = plainMarkdown(/^\*\*(.+?)\*\*/.exec(raw.replace(/\s+/g, ' '))?.[1] ?? '').replace(/:$/, '');
+      const t = bold && bold.length < 140 ? { title: bold, summary: text.slice(bold.length).replace(/^[:.\s]+/, '') } : titled(text);
+      out.push(item({ url: head[2] ? `${page}#${head[2]}` : textAt(page, head[1] ?? ''), key: slug(`${head[1]} ${t.title}`), title: t.title, date: head[1] ?? '', summary: t.summary }, page));
+    }
+  }
+  return present(out);
+}
+
+/** "## Date: 2026-12-14" sections of "### Title" blocks. */
+export function deepseekUpdates(body: string): RawItem[] {
+  const page = 'https://api-docs.deepseek.com/updates/';
+  const out: (RawItem | null)[] = [];
+  for (const s of body.split(/^## Date: /m).slice(1)) {
+    const date = s.slice(0, 10);
+    for (const b of s.split(/^### /m).slice(1)) {
+      const [head = '', ...rest] = b.split('\n');
+      const title = plainMarkdown(head);
+      const first = rest.join('\n').trim().split(/\n\s*\n/)[0] ?? '';
+      out.push(item({ url: `${page}#date-${date}`, key: slug(`${date} ${title}`), title: /deepseek/i.test(title) ? title : `DeepSeek: ${title}`, date, summary: plainMarkdown(first) }, page));
+    }
+  }
+  return present(out);
+}
+
+/** Mintlify "<Update label="December 15, 2026">" blocks with headings. */
+export function mintlifyUpdates(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const page = source.url.replace(/\.md$/, '');
+  const out: (RawItem | null)[] = [];
+  for (const u of body.matchAll(/<Update label="([^"]+)"[^>]*>([\s\S]*?)<\/Update>/g)) {
+    const inner = (u[2] ?? '').replace(/^[ \t]+/gm, '');
+    for (const m of inner.matchAll(/^#{2,3} (.+)\n([\s\S]*?)(?=^#{2,3} |(?![\s\S]))/gm)) {
+      const title = plainMarkdown(m[1] ?? '');
+      out.push(item({ url: `${page}#${slug(u[1] ?? '')}`, key: slug(`${u[1]} ${title}`), title, date: u[1] ?? '', summary: plainMarkdown(m[2] ?? '') }, page));
+    }
+  }
+  return present(out);
+}
+
+/** The same list with each model once, at its earliest date: later entries
+ *  under the same name are new regions. */
+function firstListing(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const first = new Map<string, RawItem>();
+  for (const i of mintlifyUpdates(body, source)) {
+    const seen = first.get(i.title);
+    if (!seen || i.published < seen.published) first.set(i.title, i);
+  }
+  return [...first.values()];
+}
+
+/** "**2026-08-26**", a title line, then the text. */
+export function datedBlocks(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const page = source.url.replace(/\.md$/, '');
+  return present(
+    [...body.matchAll(/^\*\*(\d{4}-\d\d-\d\d)\*\*\n\n(.+?)\n\n([\s\S]*?)(?=^\*\*\d{4}-|(?![\s\S]))/gm)].map((m) => {
+      const title = plainMarkdown(m[2] ?? '');
+      return item({ url: textAt(page, title), key: slug(`${m[1]} ${title}`), title, date: m[1] ?? '', summary: plainMarkdown(m[3] ?? '') }, page);
+    }),
+  );
+}
+
+function minimaxModels(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  return present(
+    [...body.matchAll(/^#### (.+)\n\n> \[card\] \[([^\]]+)\]\(([^)]+)\)\n>\n((?:> ?.*\n?)+)/gm)].map((m) =>
+      item({ url: m[3] ?? '', title: m[2] ?? '', date: m[1] ?? '', summary: plainMarkdown((m[4] ?? '').replace(/^> ?/gm, '')) }, source.url),
+    ),
+  );
+}
+
+// --- HTML lists ---
+
+function texts(html: string): string[] {
+  return [...html.matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
+}
+
+export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const html = body.replace(/<!--[\s\S]*?-->/g, '');
+  const out: (RawItem | null)[] = [];
+  for (const m of html.matchAll(/<a data-track="news\.previous"[^>]*href="(\/news\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const row = m[2] ?? '';
+    out.push(
+      item(
+        {
+          url: m[1] ?? '',
+          title: /text-pretty[^"]*">([\s\S]*?)<\/span>/.exec(row)?.[1] ?? '',
+          date: /<time dateTime="([\d-]+)"/i.exec(row)?.[1] ?? '',
+          tags: [plain(/md:pr-4">([^<]+)</.exec(row)?.[1] ?? '').toLowerCase()].filter(Boolean),
+        },
+        source.url,
+      ),
+    );
+  }
+  // the newest posts are cards, each dated by the time element before it
+  for (const m of html.matchAll(/<a data-track="news\.(?!previous)[a-z]+"[^>]*href="(\/news\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const before = [...html.slice(0, m.index).matchAll(/<time dateTime="([\d-]+)"/gi)].at(-1)?.[1] ?? '';
+    const own = /<time dateTime="([\d-]+)"/i.exec(m[2] ?? '')?.[1];
+    out.push(item({ url: m[1] ?? '', title: /sr-only">: ([\s\S]*?)<\/span>/.exec(m[2] ?? '')?.[1] ?? '', date: own ?? before }, source.url));
+  }
+  return present(out);
+}
+
+export function grokNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const out: (RawItem | null)[] = [];
+  for (const m of body.matchAll(/<a data-track="news\.(list|card|featured)\.[^"]*"[^>]*? href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const t = texts(`>${m[3] ?? ''}<`);
+    const at = t.findIndex((x) => /^\d{1,2} [A-Z][a-z]{2} 20\d\d$/.test(x));
+    if (at < 0) continue;
+    const rest = t.filter((x, i) => i !== at && !/^(?:Read|read|\d+ min)$/.test(x));
+    // every layout gives the product, the title and, except on cards, a summary
+    const [product = '', title = '', summary = ''] = rest;
+    out.push(item({ url: m[2] ?? '', title, date: t[at] ?? '', summary, tags: [product.toLowerCase()] }, source.url));
+  }
+  return present(out);
+}
+
+export function grokNotes(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const out: (RawItem | null)[] = [];
+  let year = new Date().getUTCFullYear();
+  let month = 12;
+  let day = '';
+  const token =
+    /<h2 id="[^"]+"[^>]*>([\s\S]*?)<\/h2>|<div class="relative">([A-Z][a-z]+ \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^>]*>([\s\S]*?)<\/h3>(?:\s|<\/span>)*(?:<p[^>]*>([\s\S]*?)<\/p>)?/g;
+  for (const m of body.matchAll(token)) {
+    if (m[1] !== undefined) {
+      const head = /^([A-Z][a-z]+)(?: (\d{4}))?/.exec(plain(m[1]));
+      const n = head ? (parseDate(`${head[1]} 1, 2000`)?.published ?? 0) : 0;
+      const next = n ? new Date(n * 1000).getUTCMonth() + 1 : month;
+      if (head?.[2]) year = Number(head[2]);
+      else if (next > month) year -= 1;
+      month = next;
+      day = '';
+    } else if (m[2] !== undefined) {
+      day = `${m[2]}, ${m[3] ?? year}`;
+    } else if (day) {
+      out.push(item({ url: `#${m[4]}`, title: plain(m[5] ?? ''), date: day, summary: m[6] ?? '' }, source.url));
+    }
+  }
+  return present(out);
+}
+
+function metaResearch(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  return parsePattern(
+    body,
+    source.url,
+    /<a [^>]*href="(?<url>\/blog\/[^"]+)"[^>]*><div class="[^"]*metadata"><time dateTime="(?<date>\d{4}-\d\d-\d\d)">[^<]*<\/time>(?:(?!<\/a>)[\s\S])*?<h[23][^>]*>(?<title>[\s\S]*?)<\/h[23]>(?:<p[^>]*>(?<summary>[\s\S]*?)<\/p>)?/g,
+  );
+}
+
+function wordpress(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const list = JSON.parse(body) as unknown;
+  return present(
+    arr(list).map((p) => {
+      const o = rec(p);
+      return item(
+        { url: str(o.link), title: str(rec(o.title).rendered), date: `${str(o.date_gmt)}Z`, summary: str(rec(o.excerpt).rendered), tags: arr(o.tags).map((t) => `tag:${String(t)}`) },
+        source.url,
+      );
+    }),
+  );
+}
+
+function geminiApp(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const out: (RawItem | null)[] = [];
+  for (const card of body.split(/<h2 class="_releaseNoteCardTitle[^"]*">/).slice(1)) {
+    const date = /^(\d{4}\.\d\d\.\d\d)/.exec(card)?.[1] ?? '';
+    for (const f of card.split(/<h3 class="_featureTitle[^"]*">/).slice(1)) {
+      const title = plain(f.split('</h3>')[0] ?? '');
+      out.push(item({ url: textAt(source.url, title), key: slug(`${date} ${title}`), title, date, summary: /<b>What:<\/b>([\s\S]*?)<\/p>/.exec(f)?.[1] ?? '' }, source.url));
+    }
+  }
+  return present(out);
+}
+
+function awsNews(body: string): RawItem[] {
+  const data = rec(JSON.parse(body) as unknown);
+  return present(
+    arr(data.items).map((i) => {
+      const f = rec(rec(rec(i).item).additionalFields);
+      return item({ url: str(f.headlineUrl), title: str(f.headline), date: str(f.postDateTime), summary: str(f.postBody) }, 'https://aws.amazon.com/');
+    }),
+  );
+}
+
+function deepseekNews(body: string): RawItem[] {
+  return parsePattern(
+    flight(body),
+    'https://www.deepseek.com/en/news/',
+    /\{"title":"(?<title>(?:[^"\\]|\\.)*)","date":"(?<date>\d{4}-\d\d-\d\d)","description":"(?<summary>(?:[^"\\]|\\.)*)","slug":"(?<url>[^"]+)"(?=[^{}]*"locale":"en")/g,
+    { json: true },
+  ).map((i) => ({ ...i, url: `${i.url}/` }));
+}
+
+const kimiList = (dateKey: string) => (body: string): RawItem[] =>
+  parsePattern(
+    flight(body),
+    'https://www.kimi.com/',
+    new RegExp(`\\{"id":"[^"]+","title":"(?<title>[^"]+)","description":"(?<summary>(?:[^"\\\\]|\\\\.)*)"[^{}]*?"href":"(?<url>[^"]+)"[^{}]*?"${dateKey}":"(?<date>\\d{4}-\\d\\d-\\d\\d)"`, 'g'),
+    { json: true },
+  );
+
+function zhipu(body: string): RawItem[] {
+  return present(
+    objects(flight(body), /\{"id":\d+,"title_zh":/g)
+      .filter((o) => o.category === 'blog')
+      .map((o) => {
+        // stored as midnight in Beijing
+        const day = new Date(Date.parse(str(o.createAt)) + 8 * 3600_000);
+        return item(
+          {
+            url: str(o.externalUrl_en) || `https://www.zhipuai.cn/en/research/${String(o.id)}`,
+            title: str(o.title_en) || str(o.title_zh),
+            date: Number.isFinite(day.valueOf()) ? day.toISOString().slice(0, 10) : '',
+            summary: str(o.resume_en),
+          },
+          'https://www.zhipuai.cn/',
+        );
+      }),
+  );
+}
+
+function minimaxInvestor(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const out: (RawItem | null)[] = [];
+  for (const m of body.matchAll(/<a [^>]*aria-label="([^"]+)"[^>]*href="(https:\/\/www\.minimax\.io\/(?:blog|news)\/[^"]+)"><article([\s\S]*?)<\/article>/g)) {
+    const card = m[3] ?? '';
+    out.push(
+      item(
+        {
+          url: m[2] ?? '',
+          title: m[1] ?? '',
+          date: plain(/<time[^>]*>([^<]+)<\/time>/.exec(card)?.[1] ?? ''),
+          summary: /<p [^>]*>([\s\S]*?)<\/p>/.exec(card)?.[1] ?? '',
+          tags: [plain(/<span[^>]*>(Blog|News)<\/span>/.exec(card)?.[1] ?? '').toLowerCase()],
+        },
+        source.url,
+      ),
+    );
+  }
+  return present(out);
+}
+
+function stepfunNews(body: string): RawItem[] {
+  return present(
+    [...body.matchAll(/\{slug:"([^"]+)",date:"(\d{4}-\d\d-\d\d)",dateLabel:"[^"]*",title:"((?:[^"\\]|\\.)*)"(?:(?!\{slug:)[\s\S])*?blocks:\[\{t:"p",md:(?:"((?:[^"\\]|\\.)*)"|`([^`]*)`)/g)].map((m) =>
+      item({ url: `/news/${m[1]}`, title: m[3] ?? '', date: m[2] ?? '', summary: plainMarkdown(m[4] ?? m[5] ?? '') }, 'https://www.stepfun.com/'),
+    ),
+  );
+}
+
+// --- the list ---
+
+const hub = (lab: string, org: string, extra: Partial<Source> = {}): Source => ({
+  id: `${lab}-hub${org.toLowerCase() === lab ? '' : `-${org.toLowerCase()}`}`,
+  lab,
+  name: 'Open weights on Hugging Face',
+  url: `https://huggingface.co/api/models?author=${org}&sort=createdAt&direction=-1&limit=40`,
+  page: `https://huggingface.co/${org}`,
+  parse: parseHub,
+  type: 'model',
+  openWeights: true,
+  dateFirstSeen: true,
+  hosts: ['huggingface.co'],
+  ...extra,
+});
+
+const AMAZON_MODEL = /\b(?:Amazon Nova|Nova (?:\d|Act|Sonic|Lite|Pro|Micro|Premier|Omni|Canvas|Reel|Forge)|Ergo|Chronos-\d|Mitra-v\d|Amazon Titan|Amazon AGI)\b/;
+/** Leaves out round-ups, tips and customer galleries. */
+const GOOGLE_NEWS = (i: RawItem): boolean => !/\btips\b|prompts to try|trends|AI (?:news|updates) we announced|\bways to\b|see what \d+/i.test(i.title);
+const QWEN_OWN = /^(?:qwen|qwq|qvq|wan|happywan|happyoyster|z-image|fun-|cosyvoice|tongyi)/i;
+
+export const SOURCES: readonly Source[] = [
+  // Anthropic
+  { id: 'anthropic-news', lab: 'anthropic', name: 'News', url: 'https://www.anthropic.com/news', parse: anthropicArticles, type: 'company', hosts: ['anthropic.com', 'claude.com'] },
+  { id: 'anthropic-research', lab: 'anthropic', name: 'Research', url: 'https://www.anthropic.com/research', parse: anthropicArticles, type: 'research', hosts: ['anthropic.com'] },
+  { id: 'anthropic-changelog', lab: 'anthropic', name: 'Claude changelog', url: 'https://claude.com/changelog', parse: claudeChangelog, type: 'product', hosts: ['claude.com'] },
+  // OpenAI
+  {
+    id: 'openai-news', lab: 'openai', name: 'News', url: 'https://openai.com/news/rss.xml', page: 'https://openai.com/news/', parse: parseFeed, type: 'company', hosts: ['openai.com'],
+    keep: (i) => !OPENAI_SKIP_PATH.test(i.url) && !i.tags.some((t) => OPENAI_SKIP_TAG.has(t)) && i.tags.length > 0,
+  },
+  { id: 'openai-alignment', lab: 'openai', name: 'Safety and alignment', url: 'https://openai.com/safety-alignment/', parse: openaiAlignment, type: 'safety', hosts: ['openai.com'] },
+  { id: 'openai-api', lab: 'openai', name: 'API changelog', url: 'https://developers.openai.com/api/docs/changelog.md', page: 'https://developers.openai.com/api/docs/changelog', parse: openaiChangelog, type: 'api', hosts: ['openai.com'] },
+  { id: 'openai-chatgpt', lab: 'openai', name: 'ChatGPT release notes', url: 'https://help.openai.com/en/articles/6825453-chatgpt-release-notes', parse: openaiHelp, type: 'product', hosts: ['openai.com'] },
+  hub('openai', 'openai'),
+  // Google
+  { id: 'google-deepmind', lab: 'google', name: 'Google DeepMind blog', url: 'https://deepmind.google/blog/rss.xml', page: 'https://deepmind.google/blog/', parse: parseFeed, type: 'research', hosts: ['deepmind.google', 'blog.google'], describe: true },
+  { id: 'google-models', lab: 'google', name: 'The Keyword: Gemini models', url: 'https://blog.google/innovation-and-ai/models-and-research/gemini-models/rss/', page: 'https://blog.google/innovation-and-ai/models-and-research/gemini-models/', parse: parseFeed, type: 'product', hosts: ['blog.google'], keep: GOOGLE_NEWS },
+  {
+    id: 'google-ai', lab: 'google', name: 'The Keyword: AI', url: 'https://blog.google/innovation-and-ai/technology/ai/rss/', page: 'https://blog.google/innovation-and-ai/technology/ai/', parse: parseFeed, type: 'company', hosts: ['blog.google'],
+    keep: GOOGLE_NEWS,
+  },
+  { id: 'google-api', lab: 'google', name: 'Gemini API changelog', url: 'https://aistudio.google.com/docs/changelog.md', page: 'https://aistudio.google.com/docs/changelog', parse: googleChangelog, type: 'api', hosts: ['aistudio.google.com'] },
+  { id: 'google-app', lab: 'google', name: 'Gemini app release notes', url: 'https://gemini.google/us/release-notes/?hl=en', parse: geminiApp, type: 'product', hosts: ['gemini.google'] },
+  { id: 'google-gemma', lab: 'google', name: 'Gemma releases', url: 'https://gemma.ai/models/releases.md', page: 'https://gemma.ai/models/releases', parse: googleChangelog, type: 'model', openWeights: true, hosts: ['gemma.ai'] },
+  // Meta
+  { id: 'meta-research', lab: 'meta', name: 'Meta AI Research', url: 'https://research.meta.ai/', parse: metaResearch, type: 'research', hosts: ['research.meta.ai'], describe: true },
+  {
+    id: 'meta-newsroom', lab: 'meta', name: 'Newsroom, AI posts', url: 'https://about.fb.com/wp-json/wp/v2/posts?per_page=50&_fields=id,date_gmt,link,title,excerpt,tags', page: 'https://about.fb.com/news/', parse: wordpress, type: 'company', hosts: ['about.fb.com'],
+    keep: (i) => /\b(?:AI|Muse|Llama|superintelligence)\b/i.test(i.title),
+  },
+  hub('meta', 'meta-models'),
+  // SpaceX Super Intelligence
+  { id: 'spacexsi-news', lab: 'spacexsi', name: 'Newsroom', url: 'https://spacexsi.com/news', parse: spacexsiNews, type: 'company', hosts: ['spacexsi.com'], describe: true },
+  { id: 'spacexsi-grok', lab: 'spacexsi', name: 'Grok news', url: 'https://grok.com/news', parse: grokNews, type: 'product', hosts: ['grok.com'], keep: (i) => !/Economic Impact|MarketScape|named a Leader/i.test(i.title), describe: true },
+  { id: 'spacexsi-api', lab: 'spacexsi', name: 'API release notes', url: 'https://docs.grok.com/developers/release-notes', parse: grokNotes, type: 'api', hosts: ['docs.grok.com'] },
+  { id: 'spacexsi-app', lab: 'spacexsi', name: 'Grok app changelog', url: 'https://grok.com/product/grok/changelog/rss.xml', page: 'https://grok.com/product/grok/changelog', parse: parseFeed, type: 'product', hosts: ['grok.com'], keep: (i) => !/^bug fixes/i.test(i.title) },
+  hub('spacexsi', 'xai-org'),
+  // MiniMax
+  { id: 'minimax-news', lab: 'minimax', name: 'News and blog', url: 'https://ir.minimax.io/news-events/new-releases', parse: minimaxInvestor, type: 'company', hosts: ['minimax.io'] },
+  { id: 'minimax-models', lab: 'minimax', name: 'Model release notes', url: 'https://platform.minimax.io/docs/release-notes/models.md', page: 'https://platform.minimax.io/docs/release-notes/models', parse: minimaxModels, type: 'model', hosts: ['minimax.io'] },
+  hub('minimax', 'MiniMaxAI'),
+  // Kimi
+  { id: 'kimi-blog', lab: 'kimi', name: 'Blog', url: 'https://www.kimi.com/en/blog/', parse: kimiList('date'), type: 'research', hosts: ['kimi.com'], describe: true },
+  { id: 'kimi-news', lab: 'kimi', name: 'News (in Chinese)', url: 'https://www.kimi.com/news/', parse: kimiList('dateModified'), type: 'company', hosts: ['kimi.com'], keep: (i) => !/hiring|ambassador|voyager|best-practices|legal/i.test(i.url) },
+  hub('kimi', 'moonshotai'),
+  // Alibaba
+  { id: 'alibaba-qwen', lab: 'alibaba', name: 'Qwen blog', url: 'https://qwen.ai/research/rss', page: 'https://qwen.ai/blog', parse: parseFeed, type: 'research', hosts: ['qwen.ai'] },
+  {
+    id: 'alibaba-models', lab: 'alibaba', name: 'QwenCloud model changelog', url: 'https://docs.qwencloud.com/changelog/models.md', page: 'https://docs.qwencloud.com/changelog/models', parse: firstListing, type: 'model', hosts: ['docs.qwencloud.com'],
+    // the list also covers other labs' hosted models and repeats by region
+    keep: (i) => QWEN_OWN.test(i.title) && !/deployment/i.test(i.title) && !/^Now available/i.test(i.summary),
+  },
+  { id: 'alibaba-platform', lab: 'alibaba', name: 'QwenCloud platform updates', url: 'https://docs.qwencloud.com/changelog/platform.md', page: 'https://docs.qwencloud.com/changelog/platform', parse: mintlifyUpdates, type: 'api', hosts: ['docs.qwencloud.com'] },
+  hub('alibaba', 'Qwen'),
+  // Z.ai
+  { id: 'zai-blog', lab: 'zai', name: 'Blog', url: 'https://www.zhipuai.cn/en/research', parse: zhipu, type: 'research', hosts: ['z.ai', 'zhipuai.cn'] },
+  { id: 'zai-api', lab: 'zai', name: 'API release notes', url: 'https://docs.z.ai/release-notes/new-released.md', page: 'https://docs.z.ai/release-notes/new-released', parse: datedBlocks, type: 'model', hosts: ['docs.z.ai'] },
+  hub('zai', 'zai-org'),
+  // DeepSeek
+  { id: 'deepseek-updates', lab: 'deepseek', name: 'API change log', url: 'https://api-docs.deepseek.com/updates.md', page: 'https://api-docs.deepseek.com/updates/', parse: deepseekUpdates, type: 'api', hosts: ['api-docs.deepseek.com'] },
+  { id: 'deepseek-news', lab: 'deepseek', name: 'News', url: 'https://www.deepseek.com/en/news/', parse: deepseekNews, type: 'company', hosts: ['deepseek.com'] },
+  hub('deepseek', 'deepseek-ai'),
+  // StepFun
+  {
+    id: 'stepfun-news', lab: 'stepfun', name: 'News (in Chinese)', url: 'https://www.stepfun.com/news', parse: stepfunNews, type: 'company', hosts: ['stepfun.com'],
+    // the list is data inside the site's script, whose name changes
+    follow: (body) => /src="(https:\/\/www\.stepfun\.com\/assets\/index-[^"]+\.js)"/.exec(body)?.[1] ?? null,
+  },
+  hub('stepfun', 'stepfun-ai'),
+  // Amazon
+  ...['Nova', 'Ergo'].map((q): Source => ({
+    id: `amazon-aws-${q.toLowerCase()}`, lab: 'amazon', name: `AWS What's New: ${q}`,
+    url: `https://aws.amazon.com/api/dirs/items/search?item.directoryId=whats-new-v2&sort_by=item.additionalFields.postDateTime&sort_order=desc&item.locale=en_US&size=50&q=${q}`,
+    page: 'https://aws.amazon.com/new/', parse: awsNews, type: 'api', hosts: ['aws.amazon.com'], keep: (i) => AMAZON_MODEL.test(i.title),
+  })),
+  { id: 'amazon-news', lab: 'amazon', name: 'Amazon news, AI posts', url: 'https://www.aboutamazon.com/rss/feed.rss?tag=artificial-intelligence', page: 'https://www.aboutamazon.com/news/tag/artificial-intelligence', parse: parseFeed, type: 'company', hosts: ['aboutamazon.com'], keep: (i) => AMAZON_MODEL.test(i.title) },
+  { id: 'amazon-science', lab: 'amazon', name: 'Amazon Science', url: 'https://www.amazon.science/index.rss', page: 'https://www.amazon.science/', parse: parseFeed, type: 'research', hosts: ['amazon.science'], keep: (i) => AMAZON_MODEL.test(i.title) },
+  hub('amazon', 'Amazon-FMR'),
+
+  // Beyond the frontier group: labs with a feed or a model list that needs no
+  // parser of its own.
+  { id: 'mistral-news', lab: 'mistral', name: 'News', url: 'https://mistral.ai/news/rss', page: 'https://mistral.ai/news/', parse: parseFeed, type: 'company', hosts: ['mistral.ai'] },
+  hub('mistral', 'mistralai'),
+  { id: 'cohere-changelog', lab: 'cohere', name: 'API changelog', url: 'https://docs.cohere.com/changelog.rss', page: 'https://docs.cohere.com/changelog', parse: parseFeed, type: 'api', hosts: ['cohere.com'] },
+  { id: 'ai2-blog', lab: 'ai2', name: 'Blog', url: 'https://allenai.org/rss.xml', page: 'https://allenai.org/blog', parse: parseFeed, type: 'research', hosts: ['allenai.org'] },
+  { id: 'inclusionai-blog', lab: 'inclusionai', name: 'Blog', url: 'https://www.inclusion-ai.org/blog/rss.xml', page: 'https://www.inclusion-ai.org/blog', parse: parseFeed, type: 'research', hosts: ['inclusion-ai.org'] },
+  hub('inclusionai', 'inclusionAI'),
+  { id: 'apple-research', lab: 'apple', name: 'Machine Learning Research', url: 'https://machinelearning.apple.com/rss.xml', page: 'https://machinelearning.apple.com/', parse: parseFeed, type: 'research', hosts: ['machinelearning.apple.com'] },
+  { id: 'sakana-blog', lab: 'sakana', name: 'Blog', url: 'https://sakana.ai/feed.xml', page: 'https://sakana.ai/blog/', parse: parseFeed, type: 'research', hosts: ['sakana.ai'] },
+  { id: 'elevenlabs-blog', lab: 'elevenlabs', name: 'Blog', url: 'https://elevenlabs.io/blog/rss.xml', page: 'https://elevenlabs.io/blog', parse: parseFeed, type: 'product', hosts: ['elevenlabs.io'], keep: (i) => !/\bhow\b|\bguide\b|\bbest\b|\btips\b|\bwhat (?:is|are)\b/i.test(i.title) },
+  hub('tencent', 'tencent'),
+  hub('xiaomi', 'XiaomiMiMo'),
+  hub('thinking-machines', 'thinkingmachines'),
+  hub('reflection', 'reflection'),
+  hub('nvidia', 'nvidia', { keep: (i) => /nemotron/i.test(i.title) }),
+  { id: 'microsoft-research', lab: 'microsoft', name: 'Microsoft Research blog', url: 'https://www.microsoft.com/en-us/research/feed/', page: 'https://www.microsoft.com/en-us/research/blog/', parse: parseFeed, type: 'research', hosts: ['microsoft.com'] },
+];

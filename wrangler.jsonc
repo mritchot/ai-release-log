@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ai-labs-changelog",
+  "main": "src/index.ts",
+  // Fonts, CSS, scripts and the favicon; the Worker answers every other path.
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "compatibility_date": "2026-07-08",
+  // Prototype: no route and no public hostname until launch.
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    // Absolute links in the feeds. Set to the launch domain before deploying.
+    "SITE_URL": "http://localhost:8790"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ai-labs-changelog",
+      // Local only. Replace with the id from `wrangler d1 create ai-labs-changelog`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Every 15 minutes: check each lab's official sources for new announcements.
+  "triggers": { "crons": ["*/15 * * * *"] }
+}

@@ -1,0 +1,18 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+
+# local governance files, never in the tracked tree
+CLAUDE.md
+AGENTS.md
+MEMORY.md
+MEMORYARCHIVE.md
+TODO.md
+TODOARCHIVE.md
+handoff_*.md
+.claude/
+
+.DS_Store

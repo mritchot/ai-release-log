@@ -1,0 +1,22 @@
+The font files in this directory are redistributed under the SIL Open Font
+License, Version 1.1 (https://openfontlicense.org).
+
+- Source Serif 4 — © Adobe, designed by Frank Grießhammer.
+  https://github.com/adobe-fonts/source-serif
+  Latin subset built from release 4.004R (VAR): optical size pinned at 14,
+  weight limited to 400–700, old-style figures (onum, lnum) added.
+  The roman and italic files are each a Modified Version of Source Serif 4
+  4.004. "Source" is a Reserved Font Name, so under condition 3 of the
+  license the font inside them is named Ritchot Serif.
+
+- IBM Plex Mono — © IBM Corp., designed by Mike Abbink and Bold Monday.
+  https://github.com/IBM/plex
+  Latin subset, weights 400 and 500. The 400 file also carries the north
+  east arrow (U+2197) from the full 2.3 release, added by
+  scripts/fonts/add-mono-arrow.py in the ritchot-website repository.
+  The 400 file is a Modified Version of IBM Plex Mono 2.3. "Plex" is a
+  Reserved Font Name, so under condition 3 of the license the font inside
+  it is named Ritchot Mono. The 500 file is the Fontsource file as
+  distributed.
+
+IBM Plex Mono subsets sourced from the Fontsource project (https://fontsource.org).

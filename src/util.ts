@@ -1,0 +1,134 @@
+export function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
+}
+
+/** Text for XML 1.0: escaped, without the control characters XML forbids. */
+export function escXml(s: string): string {
+  // eslint-disable-next-line no-control-regex
+  return esc(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, ''));
+}
+
+const NAMED: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', copy: '©', reg: '®', trade: '™', middot: '·', bull: '•', times: '×', eacute: 'é',
+};
+
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, name: string) => {
+    if (name[0] === '#') {
+      const n = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    }
+    return NAMED[name.toLowerCase()] ?? all;
+  });
+}
+
+/** HTML or Markdown source as one line of plain text. */
+export function plain(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<\/?[a-z][^>]*>/gi, ' '),
+  )
+    .replace(/[​‌‍⁠﻿­]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/ ([.,;:!?)])/g, '$1')
+    .trim();
+}
+
+/** Inline Markdown as plain text. */
+export function plainMarkdown(md: string): string {
+  return plain(
+    md
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/`([^`]*)`/g, (_, code: string) => code.replace(/</g, '&lt;'))
+      .replace(/(\*\*|__)(.+?)\1/g, '$2')
+      .replace(/^\s*(?:[-*+]|\d+\.|#+|>)\s+/gm, ''),
+  );
+}
+
+/** At most `max` characters, cut at a sentence end when one falls late
+ *  enough, otherwise at a word. */
+export function clip(text: string, max = 240): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max + 1);
+  const ends = [...head.matchAll(/[.!?。](?=\s|$)/g)].map((m) => (m.index ?? 0) + 1);
+  const end = ends.at(-1) ?? 0;
+  if (end >= max * 0.4) return head.slice(0, end);
+  const space = head.lastIndexOf(' ');
+  return `${head.slice(0, space > max * 0.6 ? space : max).replace(/[\s,;:.–—-]+$/, '')}…`;
+}
+
+/** FNV-1a over UTF-16 code units, twice with different offsets: a short
+ *  stable id, not a security measure. */
+export function hash(s: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995);
+  }
+  return (a >>> 0).toString(36).padStart(7, '0') + (b >>> 0).toString(36).padStart(7, '0');
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Reads the date forms the sources use. A date with no time gives midnight
+ *  UTC and hasTime false. Returns null for anything else. */
+export function parseDate(raw: string): { published: number; hasTime: boolean } | null {
+  const s = raw.trim().replace(/(\d)(st|nd|rd|th)\b/gi, '$1');
+  const day = (y: number, m: number, d: number) => {
+    const t = Date.UTC(y, m - 1, d);
+    const back = new Date(t);
+    return back.getUTCMonth() === m - 1 && back.getUTCDate() === d ? { published: t / 1000, hasTime: false } : null;
+  };
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s) ?? /^(\d{4})年(\d{1,2})月(\d{1,2})日$/.exec(s);
+  if (m) return day(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = /^(?:[a-z]+,\s*)?([a-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$/i.exec(s);
+  if (m) {
+    const i = MONTHS.indexOf((m[1] ?? '').slice(0, 3).toLowerCase());
+    return i < 0 ? null : day(Number(m[3]), i + 1, Number(m[2]));
+  }
+  m = /^(\d{1,2})\s+([a-z]{3,9})\.?,?\s+(\d{4})$/i.exec(s);
+  if (m) {
+    const i = MONTHS.indexOf((m[2] ?? '').slice(0, 3).toLowerCase());
+    return i < 0 ? null : day(Number(m[3]), i + 1, Number(m[1]));
+  }
+  // a full timestamp: ISO 8601 or RFC 822, always with a time
+  if (!/\d{1,2}:\d{2}/.test(s)) return null;
+  const t = Date.parse(/^\d{4}-\d\d-\d\d[T ][\d:.]+$/.test(s) ? `${s.replace(' ', 'T')}Z` : s);
+  if (!Number.isFinite(t)) return null;
+  const published = Math.floor(t / 1000);
+  // midnight exactly means the source stores days
+  return { published, hasTime: published % 86400 !== 0 };
+}
+
+const NUMBER = new Intl.NumberFormat('en-US');
+export const fmt = (n: number): string => NUMBER.format(n);
+
+const DAY = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+
+export const isoDay = (sec: number): string => new Date(sec * 1000).toISOString().slice(0, 10);
+export const longDay = (sec: number): string => DAY.format(new Date(sec * 1000));
+export const clock = (sec: number): string => `${CLOCK.format(new Date(sec * 1000))} UTC`;
+
+const REGION = new Intl.DisplayNames(['en'], { type: 'region' });
+const SHORT: Record<string, string> = { US: 'United States', HK: 'Hong Kong', AE: 'UAE', KR: 'South Korea' };
+export function countryName(code: string): string {
+  if (!code) return '';
+  return SHORT[code] ?? REGION.of(code) ?? code;
+}
+
+/** Han, kana or hangul: the text is not in English. */
+export const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/** BCP 47 tag for text that is not in the page's language, or null. */
+export function langOf(text: string): string | null {
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'ja';
+  if (/\p{Script=Hangul}/u.test(text)) return 'ko';
+  return /\p{Script=Han}/u.test(text) ? 'zh' : null;
+}

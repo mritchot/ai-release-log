@@ -1,0 +1,89 @@
+import { describe, labelOf, STAGES, toQuery, TYPES, WEIGHTS, type Filters } from './filter.ts';
+import { LAB_BY_ID } from './labs.ts';
+import { SITE_NAME } from './site.ts';
+import type { Entry } from './types.ts';
+import { escXml } from './util.ts';
+
+/** Announcements in each feed. */
+export const FEED_ITEMS = 60;
+
+const labName = (e: Entry): string => LAB_BY_ID.get(e.lab)?.name ?? e.lab;
+
+/** The lab leads the title, because a feed reader shows nothing else. */
+export function feedTitle(e: Entry): string {
+  const lab = labName(e);
+  return e.title.toLowerCase().startsWith(lab.toLowerCase()) ? e.title : `${lab}: ${e.title}`;
+}
+
+function categories(e: Entry): string[] {
+  return [
+    labName(e),
+    labelOf(TYPES, e.type),
+    ...(e.stage ? [labelOf(STAGES, e.stage)] : []),
+    ...(e.weights ? [labelOf(WEIGHTS, e.weights)] : []),
+  ];
+}
+
+const title = (f: Filters): string => `${SITE_NAME} · ${describe(f)}`;
+
+export function rss(entries: readonly Entry[], f: Filters, origin: string): string {
+  const items = entries.slice(0, FEED_ITEMS);
+  const self = `${origin}/feed.xml${toQuery(f)}`;
+  const latest = items[0] ? `\n    <lastBuildDate>${new Date(items[0].published * 1000).toUTCString()}</lastBuildDate>` : '';
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>${escXml(title(f))}</title>
+    <link>${escXml(`${origin}/${toQuery(f)}`)}</link>
+    <description>Announcements from AI labs, each linked to the lab's own page.</description>
+    <language>en</language>${latest}
+    <ttl>15</ttl>
+    <atom:link href="${escXml(self)}" rel="self" type="application/rss+xml"/>
+${items
+  .map(
+    (e) => `    <item>
+      <title>${escXml(feedTitle(e))}</title>
+      <link>${escXml(e.url)}</link>
+      <guid isPermaLink="false">${escXml(e.id)}</guid>
+      <pubDate>${new Date(e.published * 1000).toUTCString()}</pubDate>
+      <dc:creator>${escXml(labName(e))}</dc:creator>
+${categories(e).map((c) => `      <category>${escXml(c)}</category>`).join('\n')}
+      <description>${escXml(escXml(e.summary))}</description>
+    </item>`,
+  )
+  .join('\n')}
+  </channel>
+</rss>
+`;
+}
+
+export function atom(entries: readonly Entry[], f: Filters, origin: string): string {
+  const items = entries.slice(0, FEED_ITEMS);
+  const self = `${origin}/atom.xml${toQuery(f)}`;
+  const iso = (sec: number): string => new Date(sec * 1000).toISOString();
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+  <title>${escXml(title(f))}</title>
+  <subtitle>Announcements from AI labs, each linked to the lab's own page.</subtitle>
+  <id>${escXml(self)}</id>
+  <link rel="self" type="application/atom+xml" href="${escXml(self)}"/>
+  <link rel="alternate" type="text/html" href="${escXml(`${origin}/${toQuery(f)}`)}"/>
+  <updated>${iso(items[0]?.published ?? 0)}</updated>
+  <author><name>${escXml(SITE_NAME)}</name></author>
+${items
+  .map(
+    (e) => `  <entry>
+    <title>${escXml(feedTitle(e))}</title>
+    <id>urn:ai-labs-changelog:${escXml(e.id)}</id>
+    <link rel="alternate" type="text/html" href="${escXml(e.url)}"/>
+    <published>${iso(e.published)}</published>
+    <updated>${iso(e.published)}</updated>
+    <author><name>${escXml(labName(e))}</name></author>
+${categories(e).map((c) => `    <category term="${escXml(c)}"/>`).join('\n')}
+    <summary type="text">${escXml(e.summary)}</summary>
+  </entry>`,
+  )
+  .join('\n')}
+</feed>
+`;
+}

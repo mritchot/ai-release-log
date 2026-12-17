@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { familyOf, flight, parseDescription, parseFeed, parseHub, parsePattern } from '../src/parse.ts';
+import { clip, escXml, parseDate, plain } from '../src/util.ts';
+
+const day = (s) => Date.parse(`${s}T00:00:00Z`) / 1000;
+
+test('dates: the forms the sources use', () => {
+  for (const s of ['2026-12-14', 'December 14, 2026', 'Dec 14, 2026', '14 December 2026', 'Dec. 14th, 2026', '2026年12月14日']) {
+    assert.deepEqual(parseDate(s), { published: day('2026-12-14'), hasTime: false }, s);
+  }
+  assert.deepEqual(parseDate('Tue, 15 Dec 2026 21:50:01 GMT'), { published: Date.UTC(2026, 11, 15, 21, 50, 1) / 1000, hasTime: true });
+  assert.equal(parseDate('2026-12-15T09:00:00+09:00').published, Date.UTC(2026, 11, 15) / 1000);
+  assert.equal(parseDate('2026-02-30'), null);
+  assert.equal(parseDate('soon'), null);
+  assert.equal(parseDate(''), null);
+});
+
+test('RSS: CDATA, entities, categories and a missing description', () => {
+  const items = parseFeed(
+    `<rss><channel><title>Feed</title>
+    <item><title><![CDATA[A & B <b>ship</b>]]></title><link>https://x.test/a?x=1&amp;y=2</link><pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate>
+      <category><![CDATA[Research]]></category><description>&lt;p&gt;One &amp;amp; two.&lt;/p&gt;</description></item>
+    <item><title>No date</title><link>https://x.test/b</link></item>
+    <item><title>C</title><link>/c</link><pubDate>Mon, 14 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>`,
+    { url: 'https://x.test/feed' },
+  );
+  assert.equal(items.length, 2);
+  assert.equal(items[0].title, 'A & B ship');
+  assert.equal(items[0].url, 'https://x.test/a?x=1&y=2');
+  assert.equal(items[0].summary, 'One & two.');
+  assert.deepEqual(items[0].tags, ['research']);
+  assert.equal(items[1].url, 'https://x.test/c');
+  assert.equal(items[1].summary, '');
+});
+
+test('Atom: the alternate link, not the edit or self link', () => {
+  const [item] = parseFeed(
+    `<feed><entry><title>T</title><link rel="self" href="https://x.test/self"/><link rel="alternate" href="https://x.test/post"/>
+     <published>2026-12-01T08:00:00Z</published><updated>2026-12-03T08:00:00Z</updated><summary>S</summary><category term="Safety"/></entry></feed>`,
+    { url: 'https://x.test/atom' },
+  );
+  assert.equal(item.url, 'https://x.test/post');
+  assert.equal(item.published, Date.UTC(2026, 11, 1, 8) / 1000);
+  assert.deepEqual(item.tags, ['safety']);
+});
+
+test('a script address in a feed is dropped', () => {
+  assert.deepEqual(parseFeed('<item><title>X</title><link>javascript:alert(1)</link><pubDate>2026-12-01</pubDate></item>', { url: 'https://x.test/' }), []);
+});
+
+test('plain text and clipping', () => {
+  assert.equal(plain('<p>Hi<script>evil()</script> there</p> .'), 'Hi there.');
+  assert.equal(clip('One sentence that is long enough here. Another one follows.', 45), 'One sentence that is long enough here.');
+  assert.ok(clip('word '.repeat(100), 50).length <= 51);
+  assert.equal(escXml('a\u0000<b>'), 'a&lt;b&gt;');
+});
+
+test('a page description comes from its meta tags', () => {
+  assert.equal(parseDescription('<meta name="description" content="Plain"><meta property="og:description" content="It&#x27;s &amp; good">'), "It's & good");
+  assert.equal(parseDescription('<p>none</p>'), '');
+});
+
+test('Next.js page data', () => {
+  const html = '<script>self.__next_f.push([1,"{\\"title\\":\\"K3 \\\\\\"Pro\\\\\\"\\",\\"href\\":\\"/b/k3\\","])</script><script>self.__next_f.push([1,"\\"date\\":\\"2026-07-16\\"}"])</script>';
+  const items = parsePattern(flight(html), 'https://k.test/en/', /\{"title":"(?<title>(?:[^"\\]|\\.)*)","href":"(?<url>[^"]+)","date":"(?<date>[^"]+)"/g, { json: true });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'K3 "Pro"');
+  assert.equal(items[0].url, 'https://k.test/b/k3');
+});
+
+test('Hugging Face: variants of a release become one entry', () => {
+  assert.equal(familyOf('Qwen4-35B-A3B-Instruct-FP8'), 'Qwen4');
+  assert.equal(familyOf('gemma-4-12b-it-qat-q4_0-gguf'), 'gemma-4');
+  assert.equal(familyOf('DeepSeek-V4.1-Flash'), 'DeepSeek-V4.1-Flash');
+  const m = (id, createdAt, extra = {}) => ({ id, createdAt, tags: ['license:apache-2.0'], pipeline_tag: 'text-generation', ...extra });
+  const items = parseHub(
+    JSON.stringify([
+      m('Org/New-8B-FP8', '2026-12-02T00:00:00Z'),
+      m('Org/New-8B', '2026-12-01T00:00:00Z'),
+      m('Org/New-70B-Instruct', '2026-12-03T00:00:00Z'),
+      m('Org/Other', '2026-12-01T00:00:00Z', { tags: ['license:other'] }),
+      m('Org/New-8B-DFlash', '2026-12-01T00:00:00Z'),
+      m('Org/New-8B-NVFP4', '2026-12-20T00:00:00Z', { pipeline_tag: undefined }),
+    ]),
+  );
+  assert.equal(items.length, 2);
+  assert.equal(items[0].url, 'https://huggingface.co/Org/New-8B');
+  assert.match(items[0].summary, /Apache 2\.0 license\. 4 versions/);
+  assert.match(items[1].summary, /Custom license/);
+});
