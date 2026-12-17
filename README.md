@@ -1,4 +1,4 @@
-# AI Labs Changelog
+# AI Lab Releases
 
 Announcements from AI labs in one list, collected from the labs' own sites.
 

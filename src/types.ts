@@ -1,5 +1,7 @@
 export type Weights = 'open' | 'closed';
-export type EntryType = 'model' | 'api' | 'product' | 'research' | 'safety' | 'company';
+export type EntryType = 'model' | 'product' | 'api' | 'pricing' | 'research' | 'safety' | 'company';
+/** What a model makes or works on. */
+export type Kind = 'text' | 'image' | 'video' | 'audio' | 'other';
 export type Stage = 'preview' | 'ga' | 'retired';
 
 /** One announcement as a source gives it, before it is classified. */
@@ -30,6 +32,13 @@ export interface Entry {
   type: EntryType;
   stage: Stage | null;
   weights: Weights | null;
+  /** The source's own categories, lower case. */
+  tags: string[];
+  /** Ids from families.ts: what the announcement is about. */
+  models: string[];
+  products: string[];
+  /** Model releases only, null when the source does not say. */
+  kind: Kind | null;
   /** Unix seconds when the collector first stored it. */
   seen: number;
   /** Id in the feeds, when a merged entry was first sent under another one. */

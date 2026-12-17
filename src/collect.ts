@@ -6,8 +6,8 @@ import type { Entry, RawItem, Source, SourceState } from './types.ts';
 import { cut, hash } from './util.ts';
 
 /** Sent with every request, so a lab can see what reads its site. */
-const USER_AGENT = 'ai-labs-changelog/0.1 (feed collector)';
-const TIMEOUT_MS = 15_000;
+const USER_AGENT = 'feed-collector/0.1';
+const TIMEOUT_MS = 25_000;
 /** Largest response read, in bytes. */
 const MAX_BYTES = 4_000_000;
 /** Announcements older than this are left out of the first collection. */
@@ -79,7 +79,13 @@ export function toEntry(raw: RawItem, source: Source, now: number, lastOk: numbe
     published,
     hasTime: item.hasTime,
     seen: now,
+    tags: item.tags,
     ...classify(item, source),
+    // worked out from the stored row when it is read, so a new family in
+    // families.ts reaches old announcements too
+    models: [],
+    products: [],
+    kind: null,
   };
 }
 
@@ -154,17 +160,42 @@ async function get(url: string, source: Source, headers: Record<string, string> 
   return res;
 }
 
-async function collectSource(env: Env, source: Source, prev: SourceState | undefined, now: number): Promise<number> {
+interface Answer {
+  res: Response;
+  text: () => Promise<string>;
+}
+
+/** Several labs post on one Hugging Face feed. Sources that read the same
+ *  address with the same validators in one run share the answer. */
+function sharing(): (source: Source, headers: Record<string, string>) => Promise<Answer> {
+  const uses = new Map<string, number>();
+  for (const s of SOURCES) uses.set(s.url, (uses.get(s.url) ?? 0) + 1);
+  const held = new Map<string, Promise<Answer>>();
+  return (source, headers) => {
+    const ask = async (): Promise<Answer> => {
+      const res = await get(source.url, source, headers);
+      let body: Promise<string> | undefined;
+      return { res, text: () => (body ??= read(res)) };
+    };
+    if ((uses.get(source.url) ?? 0) < 2) return ask();
+    const id = JSON.stringify([source.url, headers]);
+    const answer = held.get(id) ?? ask();
+    held.set(id, answer);
+    return answer;
+  };
+}
+
+async function collectSource(env: Env, source: Source, prev: SourceState | undefined, now: number, shared: ReturnType<typeof sharing>): Promise<number> {
   const conditional: Record<string, string> = {};
   if (prev?.ok && prev.etag) conditional['if-none-match'] = prev.etag;
   if (prev?.ok && prev.lastModified) conditional['if-modified-since'] = prev.lastModified;
-  const res = await get(source.url, source, conditional);
+  const { res, text } = await shared(source, conditional);
   if (res.status === 304) {
     await env.DB.prepare('UPDATE source_state SET checked = ?1, ok = 1, last_ok = ?1, error = NULL WHERE source = ?2').bind(now, source.id).run();
     return 0;
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  let body = await read(res);
+  let body = await text();
   if (source.follow) {
     const next = source.follow(body);
     if (!next || !onHost(next, source)) throw new Error('the page no longer points to its list');
@@ -178,8 +209,9 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   const items = accept(parsed, source, now);
   const lastOk = prev?.lastOk ?? null;
   const inTime = (i: RawItem): boolean => i.published <= now + 86400 && i.published >= now - BACKFILL_DAYS * 86400;
-  // a list that had announcements and now has none that pass has changed
-  if (items.length === 0 && (prev?.items ?? 0) > 0 && !source.dateFirstSeen && parsed.some(inTime)) throw new Error('no announcement passed the checks');
+  // a list whose recent announcements all fail the shared checks has changed;
+  // one whose recent announcements are only filtered out is quiet
+  if (items.length === 0 && !source.dateFirstSeen && parsed.some(inTime) && accept(parsed, { ...source, keep: undefined }, now).length === 0) throw new Error('no announcement passed the checks');
   let entries = items.map((i) => toEntry(i, source, now, lastOk));
   if (lastOk !== null && items.some((i) => i.key)) {
     const { results } = await env.DB.prepare('SELECT id, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; title: string; published: number }>();
@@ -193,17 +225,17 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   // a later edit to a title or summary updates the row; the date stays, so an
   // announcement never jumps back to the top
   const insert = env.DB.prepare(
-    `INSERT INTO entries (id, lab, source, url, title, summary, published, has_time, type, stage, weights, first_seen, enriched)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+    `INSERT INTO entries (id, lab, source, url, title, summary, published, has_time, type, stage, weights, first_seen, enriched, tags)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?15)
      ON CONFLICT (id) DO UPDATE SET
        source = excluded.source, title = excluded.title,
        summary = CASE WHEN excluded.summary = '' THEN summary ELSE excluded.summary END,
-       type = excluded.type, stage = excluded.stage, weights = excluded.weights
+       type = excluded.type, stage = excluded.stage, weights = excluded.weights, tags = excluded.tags
      WHERE source IN (SELECT value FROM json_each(?14)) AND (source <> excluded.source OR title <> excluded.title OR type <> excluded.type OR stage IS NOT excluded.stage
-       OR weights IS NOT excluded.weights OR (excluded.summary <> '' AND summary <> excluded.summary))`,
+       OR weights IS NOT excluded.weights OR tags <> excluded.tags OR (excluded.summary <> '' AND summary <> excluded.summary))`,
   );
   const rows = entries.map((e) =>
-    insert.bind(e.id, e.lab, e.source, e.url, e.title, e.summary, e.published, e.hasTime ? 1 : 0, e.type, e.stage, e.weights, now, source.describe ? 0 : 1, below),
+    insert.bind(e.id, e.lab, e.source, e.url, e.title, e.summary, e.published, e.hasTime ? 1 : 0, e.type, e.stage, e.weights, now, source.describe ? 0 : 1, below, JSON.stringify(e.tags)),
   );
   for (let i = 0; i < rows.length; i += 50) await env.DB.batch(rows.slice(i, i + 50));
   await env.DB.prepare(
@@ -268,12 +300,17 @@ export async function loadStates(db: D1Database): Promise<Map<string, SourceStat
   );
 }
 
-/** One failing source never stops the others. The source that has waited
- *  longest goes first and is marked before it is read, so if a run is cut
+/** The sources one run reads: a third of them, every five minutes. */
+export const RUN_SIZE = Math.ceil(SOURCES.length / 3);
+
+/** One failing source never stops the others. The sources that have waited
+ *  longest go first and are marked before they are read, so if a run is cut
  *  short, the next one begins with the sources it did not reach. */
-export async function collectAll(env: Env, now: number): Promise<void> {
+export async function collectAll(env: Env, now: number, size = RUN_SIZE): Promise<void> {
   const states = await loadStates(env.DB);
-  const queue = [...SOURCES].sort((a, b) => (states.get(a.id)?.checked ?? 0) - (states.get(b.id)?.checked ?? 0));
+  const waited = (s: Source): number => states.get(s.id)?.checked ?? 0;
+  const queue = [...SOURCES].sort((a, b) => waited(a) - waited(b) || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0)).slice(0, size);
+  const shared = sharing();
   const note = async (source: string, error: string | null): Promise<void> => {
     try {
       await env.DB.prepare(
@@ -290,7 +327,7 @@ export async function collectAll(env: Env, now: number): Promise<void> {
     for (let s = queue.shift(); s; s = queue.shift()) {
       await note(s.id, null);
       try {
-        const n = await collectSource(env, s, states.get(s.id), now);
+        const n = await collectSource(env, s, states.get(s.id), now, shared);
         if (s.describe) await describeNew(env, s, now);
         console.log(JSON.stringify({ source: s.id, ok: true, items: n }));
       } catch (err) {

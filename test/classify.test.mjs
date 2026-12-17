@@ -26,7 +26,7 @@ test('news about a released model is not a release', () => {
   assert.notEqual(of('google-api', 'Gemini 4 Carbon and Gemini 4 Argon standard pricing').split(' ')[0], 'model');
   assert.notEqual(of('google-deepmind', 'How Gemini 4 is helping scientists accelerate their research').split(' ')[0], 'model');
   assert.notEqual(of('minimax-news', 'Behind MiniMax M4’s RL and MOPD').split(' ')[0], 'model');
-  assert.equal(of('google-api', 'Gemini 4 Argon deprecation'), 'api retired closed');
+  assert.equal(of('google-api', 'Gemini 4 Argon deprecation'), 'api retired -');
 });
 
 test('announcements that name no model have no weights', () => {
@@ -50,7 +50,7 @@ test('labels that the first review found wrong', () => {
     ['openai-release-notes', 'Composer predictions for ChatGPT Pro', 'Composer predictions are now out of beta.', 'product ga -'],
     ['openai-release-notes', 'Connect your lab results and find healthcare appointments in ChatGPT', '', 'product - -'],
     ['anthropic-news', 'Anthropic launches roadshow for proposed initial public offering', '', 'company - -'],
-    ['anthropic-changelog', 'Claude Mythos 5 is now available in Claude Security', '', 'product ga closed'],
+    ['anthropic-changelog', 'Claude Mythos 5 is now available in Claude Security', '', 'product ga -'],
     ['alibaba-qwen', 'Qwen-Image-3.0: Rich Content, Authentic Details, Deep Knowledge', '', 'model - closed'],
     ['alibaba-qwen', 'Qwen-Image-2.1: Compact, Efficient, and Unified Image Creation', '', 'model - open'],
     ['alibaba-qwen', 'Qwen3.8-Max: A New Bar for Coding and Cowork', '', 'model - open'],
@@ -61,8 +61,40 @@ test('labels that the first review found wrong', () => {
 test('OpenAI release notes: the category tells the API from the apps', () => {
   assert.equal(of('openai-release-notes', 'API key creation governance controls', '', ['api_platform']), 'api - -');
   assert.equal(of('openai-release-notes', 'GPT-6.2 Astra and Sol in ChatGPT Work and Codex', '', ['codex']), 'model - closed');
-  assert.equal(of('openai-release-notes', 'Video understanding for GPT-6.3 Astra', '', ['chatgpt']), 'product - closed');
+  assert.equal(of('openai-release-notes', 'Video understanding for GPT-6.3 Astra', '', ['chatgpt']), 'product - -');
   assert.equal(of('openai-release-notes', 'Assistants API sunset', '', ['api_platform']), 'api retired -');
   assert.equal(of('openai-release-notes', 'Skydive in the ChatGPT desktop app for Mac', '', ['chatgpt']), 'product - -');
   assert.equal(of('nvidia-blog', 'NVIDIA Nemotron 3.5 Decision Brings Fast, Accurate Decisions to AI Agents', '', ['news']), 'model - open');
+});
+
+test('prices and limits have their own type, unless the news is the model', () => {
+  for (const [source, title] of [
+    ['google-api', 'Gemini 4 Carbon and Gemini 4 Argon standard pricing'],
+    ['openai-release-notes', 'Simplified API usage tiers'],
+    ['anthropic-changelog', 'Higher API rate limits and three simpler usage tiers'],
+    ['anthropic-changelog', 'Cache reads on Claude Sonnet 5.5 now cost half as much'],
+  ]) assert.equal(of(source, title).split(' ')[0], 'pricing', title);
+  assert.equal(of('openai-news', 'Introducing GPT-9 Sol', 'Lower prices and higher rate limits.').split(' ')[0], 'model');
+  assert.equal(of('openai-news', 'Frontier price-performance for enterprises').split(' ')[0], 'company');
+});
+
+test('launches that the tag review found under another type', () => {
+  for (const [source, title, summary = ''] of [
+    ['cohere-changelog', 'Announcing Cohere Parse 5.1'],
+    ['cohere-changelog', "Announcing Cohere's Rerank 5 Models"],
+    ['google-api', 'Gemini 3.6 Flash and Gemini 3.5 Flash-Lite generally available (GA)'],
+    ['google-api', 'Gemini Omni Flash in public preview'],
+    ['ai2-blog', 'Introducing Vernier, our new model that learns how the land shapes surface weather'],
+    ['mistral-news', 'Voxtral 3'],
+    ['mistral-news', 'Introducing Robostral Navigate'],
+  ]) assert.equal(of(source, title, summary).split(' ')[0], 'model', title);
+  assert.notEqual(of('mistral-news', 'Voxtral Transcribe 3: Under the hood.').split(' ')[0], 'model');
+  assert.notEqual(of('openai-release-notes', 'Ultrafast mode for GPT-5.6 Sol').split(' ')[0], 'model');
+});
+
+test("a lab's own study is research, open access is not a preview", () => {
+  assert.equal(of('openai-news', 'How ChatGPT adoption has expanded', 'New OpenAI research shows who uses ChatGPT.').split(' ')[0], 'research');
+  assert.equal(of('openai-news', 'Your thoughts on AI', '', ['societal impacts']).split(' ')[0], 'research');
+  assert.equal(of('elevenlabs-blog', 'Audio for science', 'Open-access papers, read aloud.').split(' ')[1], '-');
+  assert.equal(of('openai-news', 'Previewing GPT-5.6 Sol: a next-generation model').split(' ')[1], 'preview');
 });

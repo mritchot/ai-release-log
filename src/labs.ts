@@ -174,6 +174,11 @@ export const LABS: readonly Lab[] = [
   { id: 'speechmatics', name: 'Speechmatics', country: 'GB', homepage: 'https://www.speechmatics.com', news: 'https://www.speechmatics.com/company/articles-and-news/articles', openness: 'closed', focus: 'Speech recognition models', listed: false },
   { id: 'smallest-ai', name: 'Smallest.ai', country: 'US', homepage: 'https://smallest.ai', news: 'https://smallest.ai/blog', openness: 'closed', focus: 'Small speech models', listed: false },
   { id: 'twelve-labs', name: 'Twelve Labs', country: 'US', homepage: 'https://www.twelvelabs.io', news: 'https://www.twelvelabs.io/research', openness: 'closed', focus: 'Video understanding models', listed: false },
+  { id: 'cursor', name: 'Cursor', country: 'US', homepage: 'https://cursor.com/', news: 'https://cursor.com/blog', openness: 'closed', focus: 'Composer coding models and agents, part of SpaceX', listed: false },
+  { id: 'voyage-ai', name: 'Voyage AI (MongoDB)', country: 'US', homepage: 'https://www.voyageai.com/', news: 'https://blog.voyageai.com/', openness: 'both', focus: 'Embedding and reranking models', listed: false },
+  { id: 'mixedbread', name: 'Mixedbread', country: 'US', homepage: 'https://www.mixedbread.com/', news: 'https://www.mixedbread.com/blog', openness: 'both', focus: 'Embedding, reranking and search models', listed: false },
+  { id: 'decart', name: 'Decart', country: 'US', homepage: 'https://decart.ai', news: 'https://docs.platform.decart.ai/changelog', openness: 'closed', focus: 'Realtime video models, Lucy and Oasis', listed: false },
+  { id: 'world-labs', name: 'World Labs', country: 'US', homepage: 'https://www.worldlabs.ai/', news: 'https://www.worldlabs.ai/blog', openness: 'closed', focus: 'World models (Marble, Atlas)', listed: false },
 ];
 
 /** Former and common names, searched with the lab's own. */

@@ -1,4 +1,4 @@
-import { describe, labelOf, STAGES, toQuery, TYPES, WEIGHTS, type Filters } from './filter.ts';
+import { describe, KINDS, labelOf, STAGES, topicName, toQuery, TYPES, WEIGHTS, type Filters } from './filter.ts';
 import { LAB_BY_ID } from './labs.ts';
 import { SITE_NAME } from './site.ts';
 import type { Entry } from './types.ts';
@@ -39,7 +39,10 @@ function categories(e: Entry): string[] {
     labName(e),
     labelOf(TYPES, e.type),
     ...(e.stage ? [labelOf(STAGES, e.stage)] : []),
-    ...(e.weights ? [labelOf(WEIGHTS, e.weights)] : []),
+    ...(e.type === 'model' && e.weights ? [labelOf(WEIGHTS, e.weights)] : []),
+    ...(e.kind ? [labelOf(KINDS, e.kind)] : []),
+    ...e.models.map((m) => topicName('model', m)),
+    ...e.products.map((p) => topicName('product', p)),
   ];
 }
 
@@ -96,7 +99,7 @@ ${items
   .map(
     (e) => `  <entry>
     <title${lang(e.title)}>${escXml(feedTitle(e))}</title>
-    <id>urn:ai-labs-changelog:${escXml(idOf(e))}</id>
+    <id>urn:ai-lab-releases:${escXml(idOf(e))}</id>
     <link rel="alternate" type="text/html" href="${escXml(e.url)}"/>
     <published>${iso(e.published)}</published>
     <updated>${iso(e.published)}</updated>

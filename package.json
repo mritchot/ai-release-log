@@ -1,12 +1,12 @@
 {
-  "name": "ai-labs-changelog",
+  "name": "ai-lab-releases",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.12.0" },
   "scripts": {
-    "dev": "wrangler d1 migrations apply ai-labs-changelog --local && wrangler dev --port 8790 --test-scheduled",
-    "collect:local": "curl -fsS 'http://localhost:8790/__scheduled?cron=*/15+*+*+*+*'",
+    "dev": "wrangler d1 migrations apply ai-lab-releases --local && wrangler dev --port 8790 --test-scheduled",
+    "collect:local": "curl -fsS 'http://localhost:8790/__scheduled?cron=*/5+*+*+*+*'",
     "check": "tsc -p tsconfig.json",
     "test": "node scripts/run-tests.mjs",
     "build": "npm run check && npm test"

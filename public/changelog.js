@@ -63,6 +63,17 @@
     return '/' + (q ? '?' + q : '');
   }
 
+  /* show only the options of a group whose names hold the typed text */
+  function find(input) {
+    var text = input.value.trim().toLowerCase();
+    var group = input.closest('.facet');
+    var rest = group.querySelector('.rest');
+    group.querySelectorAll('li').forEach(function (li) {
+      li.hidden = text !== '' && li.querySelector('.opt').textContent.toLowerCase().indexOf(text) < 0;
+    });
+    if (rest && text) rest.open = true;
+  }
+
   function openPanels() {
     var out = {};
     form.querySelectorAll('details').forEach(function (d) {
@@ -74,6 +85,7 @@
   /* how to find the focused control again in the new markup */
   function control(el) {
     if (!el || !form.contains(el) || el.name === 'q') return null;
+    if (el.matches('.find')) return '.find[data-find="' + el.dataset.find + '"]';
     if (el.name) return 'input[name="' + el.name + '"][value="' + el.value + '"]';
     if (el.matches('summary')) return 'details[data-facet="' + el.parentElement.dataset.facet + '"] summary';
     return el.matches('button') ? 'button.' + el.classList[0] : null;
@@ -92,6 +104,10 @@
 
     next.querySelectorAll('details').forEach(function (d) {
       if (keepOpen[d.dataset.facet] !== undefined) d.open = keepOpen[d.dataset.facet];
+    });
+    form.querySelectorAll('.find').forEach(function (i) {
+      var same = next.querySelector('.find[data-find="' + i.dataset.find + '"]');
+      if (same && i.value) { same.value = i.value; find(same); }
     });
     next.querySelector('.toggle').setAttribute('aria-expanded', expanded);
     ['#facets', '.toggle', '.scope', '.follow'].forEach(function (s) {
@@ -144,11 +160,11 @@
   }
 
   form.addEventListener('change', function (e) {
-    if (e.target.name === 'q') return;
-    /* a lab or a country outside the frontier group cannot stay chosen in
+    if (!e.target.name || e.target.name === 'q') return;
+    /* what belongs to a lab outside the frontier group cannot stay chosen in
        that scope */
     if (e.target.name === 'scope') {
-      form.querySelectorAll('input[name=lab]:checked, input[name=country]:checked').forEach(function (i) {
+      form.querySelectorAll('input[name=lab]:checked, input[name=model]:checked, input[name=product]:checked, input[name=country]:checked').forEach(function (i) {
         if (e.target.value === 'frontier' && !i.hasAttribute('data-frontier')) i.checked = false;
       });
     }
@@ -158,6 +174,7 @@
   });
 
   form.addEventListener('input', function (e) {
+    if (e.target.matches('.find')) find(e.target);
     if (e.target.name !== 'q') return;
     clearTimeout(timer);
     timer = setTimeout(function () {

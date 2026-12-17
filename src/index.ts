@@ -2,8 +2,9 @@
  *  every named export here as a Worker entrypoint. */
 import { collectAll, loadStates } from './collect.ts';
 import type { Env } from './env.ts';
+import { topics } from './families.ts';
 import { atom, feedItems, rss } from './feeds.ts';
-import { applyFilters, countOptions, parseFilters, resolve, unknownFilter } from './filter.ts';
+import { applyFilters, countOptions, parseFilters, resolve, topicOptions, unknownFilter } from './filter.ts';
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLabs, renderNotFound } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
 import { hash } from './util.ts';
@@ -33,14 +34,17 @@ async function load(env: Env): Promise<Data> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache;
   const [rows, states] = await Promise.all([
     env.DB.prepare(
-      'SELECT id, lab, source, url, title, summary, published, has_time, type, stage, weights, first_seen AS seen FROM entries ORDER BY published DESC, first_seen DESC, id LIMIT ?1',
+      'SELECT id, lab, source, url, title, summary, published, has_time, type, stage, weights, tags, first_seen AS seen FROM entries ORDER BY published DESC, first_seen DESC, id LIMIT ?1',
     )
       .bind(MAX_ROWS)
-      .all<{ id: string; lab: string; source: string; url: string; title: string; summary: string; published: number; has_time: number; type: string; stage: string | null; weights: string | null; seen: number }>(),
+      .all<{ id: string; lab: string; source: string; url: string; title: string; summary: string; published: number; has_time: number; type: string; stage: string | null; weights: string | null; tags: string; seen: number }>(),
     loadStates(env.DB),
   ]);
   const entries = rows.results.map(
-    ({ has_time, type, stage, weights, ...r }): Entry => ({ ...r, hasTime: has_time === 1, type: type as EntryType, stage: stage as Stage | null, weights: weights as Weights | null }),
+    ({ has_time, type, stage, weights, tags, ...r }): Entry => {
+      const e = { ...r, tags: JSON.parse(tags) as string[] };
+      return { ...e, ...topics(e), kind: null, hasTime: has_time === 1, type: type as EntryType, stage: stage as Stage | null, weights: weights as Weights | null };
+    },
   );
   cache = { entries: resolve(entries), states, at: Date.now() };
   return cache;
@@ -73,14 +77,14 @@ export default {
         const filters = parseFilters(url.searchParams);
         const asked = Number(url.searchParams.get('show'));
         const show = Number.isInteger(asked) ? Math.min(Math.max(asked, PAGE), MAX_SHOW) : PAGE;
-        const html = renderChangelog({ filters, matches: applyFilters(entries, filters, now), counts: countOptions(entries, filters, now), show, checked: lastCheck(states) });
+        const html = renderChangelog({ filters, matches: applyFilters(entries, filters, now), counts: countOptions(entries, filters, now), topics: topicOptions(entries, filters), show, checked: lastCheck(states) });
         return respond(request, html, 'text/html', 60);
       }
       case '/feed.xml':
       case '/atom.xml': {
-        // a wrong value must not turn a narrow feed into a wide one
+        // a wrong name or value must not turn a narrow feed into a wide one
         const wrong = unknownFilter(url.searchParams);
-        if (wrong) return respond(request, `Unknown value for "${wrong}". See ${origin}/feeds/ for the feed addresses.\n`, 'text/plain', 300, 400);
+        if (wrong) return respond(request, `Unknown filter or value: "${wrong}". See ${origin}/feeds/ for the feed addresses.\n`, 'text/plain', 300, 400);
         const { entries, states } = await load(env);
         const filters = parseFilters(url.searchParams);
         const view = { entries: feedItems(applyFilters(entries, filters, now), now), filters, origin, checked: lastCheck(states) ?? now };
@@ -92,8 +96,10 @@ export default {
         for (const e of entries) counts.set(e.lab, (counts.get(e.lab) ?? 0) + 1);
         return respond(request, renderLabs(states, counts), 'text/html', 60);
       }
-      case '/feeds/':
-        return respond(request, renderFeeds(), 'text/html', 300);
+      case '/feeds/': {
+        const { entries } = await load(env);
+        return respond(request, renderFeeds(entries), 'text/html', 300);
+      }
       case '/contact/':
         return respond(request, renderContact(), 'text/html', 300);
       case '/contact':

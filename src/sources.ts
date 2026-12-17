@@ -1,26 +1,17 @@
 /** The official pages the collector reads, and how to read each one. Sources
  *  earlier in the list win when two publish the same address. Patch releases
  *  of coding tools are left out: they would outnumber everything else. */
-import { flight, item, objects, parseFeed, parseHub, parsePattern, present } from './parse.ts';
+import { flight, item, objects, parseFeed, parsePattern, present } from './parse.ts';
+import { arr, firstSentence, hub, mintlifyUpdates, rec, slug, str, textAt, titled } from './sources/shared.ts';
+import { DATED } from './sources/dated.ts';
+import { FEEDS } from './sources/feeds.ts';
+import { HUBS } from './sources/hubs.ts';
+import { PAGES_A } from './sources/pages-a.ts';
+import { PAGES_B } from './sources/pages-b.ts';
 import type { RawItem, Source } from './types.ts';
-import { clip, parseDate, plain, plainMarkdown } from './util.ts';
+import { parseDate, plain, plainMarkdown } from './util.ts';
 
-const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-const rec = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {});
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-
-/** The first sentence, as a title for entries that have none. */
-export function firstSentence(text: string, max = 110): string {
-  const m = /^(.+?[a-z0-9)\]”"'])[.:](?=\s|$)/i.exec(text);
-  return clip((m?.[1] ?? text).replace(/\.$/, ''), max).replace(/\.$/, '');
-}
-
-/** A title from the first sentence, and the rest as the summary. */
-function titled(text: string): { title: string; summary: string } {
-  const title = firstSentence(text);
-  const rest = text.startsWith(title) ? text.slice(title.length).replace(/^[.:\s]+/, '') : text;
-  return { title, summary: rest };
-}
+export { firstSentence, mintlifyUpdates };
 
 // --- Anthropic ---
 
@@ -73,15 +64,6 @@ function anthropicArticles(body: string): RawItem[] {
 const OPENAI_SKIP_PATH = /openai\.com\/(?:business|academy|ads|form|policies|stories|webinars?)\b/;
 const OPENAI_SKIP_TAG = new Set(['startup', 'story', 'webinar', 'webinars', 'guides', 'ai adoption', 'openai academy', 'openai on openai', 'customer story', 'customer stories']);
 
-/** A link that opens the page at the first words of an entry, for pages whose
- *  entries have no anchor. A browser without text fragments opens the page. */
-const textAt = (page: string, text: string): string => {
-  const words = text.replace(/…$/, '').split(' ').slice(0, 8).join(' ');
-  return `${page}#:~:text=${encodeURIComponent(words).replace(/-/g, '%2D')}`;
-};
-
-const slug = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60);
-
 function openaiAlignment(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
   for (const m of body.replace(/<script\b[\s\S]*?<\/script>/g, '').matchAll(/<a [^<>]*href="(\/safety-alignment\/[^"/]+\/)"[^<>]*>([\s\S]*?)<\/a>/g)) {
@@ -123,20 +105,6 @@ export function deepseekUpdates(body: string): RawItem[] {
       const title = plainMarkdown(head);
       const first = rest.join('\n').trim().split(/\n\s*\n/)[0] ?? '';
       out.push(item({ url: `${page}#date-${date}`, key: slug(`${date} ${title}`), title: /deepseek/i.test(title) ? title : `DeepSeek: ${title}`, date, summary: plainMarkdown(first) }, page));
-    }
-  }
-  return present(out);
-}
-
-/** Mintlify "<Update label="December 15, 2026">" blocks with headings. */
-export function mintlifyUpdates(body: string, source: Pick<Source, 'url'>): RawItem[] {
-  const page = source.url.replace(/\.md$/, '');
-  const out: (RawItem | null)[] = [];
-  for (const u of body.matchAll(/<Update label="([^"]+)"[^<>]*>([\s\S]*?)<\/Update>/g)) {
-    const inner = (u[2] ?? '').replace(/^[ \t]+/gm, '');
-    for (const m of inner.matchAll(/^#{2,3} (.+)\n([\s\S]*?)(?=^#{2,3} |(?![\s\S]))/gm)) {
-      const title = plainMarkdown(m[1] ?? '');
-      out.push(item({ url: `${page}#${slug(u[1] ?? '')}`, key: slug(`${u[1]} ${title}`), title, date: u[1] ?? '', summary: plainMarkdown(m[2] ?? '') }, page));
     }
   }
   return present(out);
@@ -350,20 +318,6 @@ function stepfunNews(body: string): RawItem[] {
 
 // --- the list ---
 
-const hub = (lab: string, org: string, extra: Partial<Source> = {}): Source => ({
-  id: `${lab}-hub${org.toLowerCase() === lab ? '' : `-${org.toLowerCase()}`}`,
-  lab,
-  name: 'Open weights on Hugging Face',
-  url: `https://huggingface.co/api/models?author=${org}&sort=createdAt&direction=-1&limit=40`,
-  page: `https://huggingface.co/${org}`,
-  parse: parseHub,
-  type: 'model',
-  openWeights: true,
-  dateFirstSeen: true,
-  hosts: ['huggingface.co'],
-  ...extra,
-});
-
 /** Posts without a category are customer stories, but for these. */
 const OPENAI_UNTAGGED = /\b(?:distillation|misuse|safety|alignment)\b|^Introducing /i;
 
@@ -467,10 +421,11 @@ export const SOURCES: readonly Source[] = [
   { id: 'cohere-changelog', lab: 'cohere', name: 'API changelog', url: 'https://docs.cohere.com/changelog.rss', page: 'https://docs.cohere.com/changelog', parse: parseFeed, type: 'api', hosts: ['cohere.com'] },
   { id: 'ai2-blog', lab: 'ai2', name: 'Blog', url: 'https://allenai.org/rss.xml', page: 'https://allenai.org/blog', parse: parseFeed, type: 'research', hosts: ['allenai.org'] },
   { id: 'inclusionai-blog', lab: 'inclusionai', name: 'Blog', url: 'https://www.inclusion-ai.org/blog/rss.xml', page: 'https://www.inclusion-ai.org/blog', parse: parseFeed, type: 'research', hosts: ['inclusion-ai.org'] },
-  hub('inclusionai', 'inclusionAI'),
+  // probes and adapters made from other labs' models stay out
+  hub('inclusionai', 'inclusionAI', { keep: (i) => !/singprobe|ubtree|^(?:deepseek|glm|qwen|gpt)\b/i.test(i.title) }),
   { id: 'apple-research', lab: 'apple', name: 'Machine Learning Research', url: 'https://machinelearning.apple.com/rss.xml', page: 'https://machinelearning.apple.com/', parse: parseFeed, type: 'research', hosts: ['machinelearning.apple.com'] },
   { id: 'sakana-blog', lab: 'sakana', name: 'Blog', url: 'https://sakana.ai/feed.xml', page: 'https://sakana.ai/blog/', parse: parseFeed, type: 'research', hosts: ['sakana.ai'] },
-  { id: 'elevenlabs-blog', lab: 'elevenlabs', name: 'Blog', url: 'https://elevenlabs.io/blog/rss.xml', page: 'https://elevenlabs.io/blog', parse: parseFeed, type: 'product', hosts: ['elevenlabs.io'], keep: (i) => !/\bhow\b|\bguide\b|\bbest\b|\btips\b|\bwhat (?:is|are)\b/i.test(i.title) },
+  { id: 'elevenlabs-blog', lab: 'elevenlabs', name: 'Blog', url: 'https://elevenlabs.io/blog/rss.xml', page: 'https://elevenlabs.io/blog', parse: parseFeed, type: 'product', hosts: ['elevenlabs.io'], keep: (i) => !i.tags.some((t) => /^(?:customer stories|impact|resources)$/.test(t)) && !/\bhow\b|\bguide\b|\bbest\b|\btips\b|\bwhat (?:is|are)\b/i.test(i.title) },
   hub('tencent', 'tencent'),
   hub('xiaomi', 'XiaomiMiMo'),
   hub('thinking-machines', 'thinkingmachines'),
@@ -481,4 +436,11 @@ export const SOURCES: readonly Source[] = [
   },
   hub('nvidia', 'nvidia', { keep: (i) => /nemotron/i.test(i.title) }),
   { id: 'microsoft-research', lab: 'microsoft', name: 'Microsoft Research blog', url: 'https://www.microsoft.com/en-us/research/feed/', page: 'https://www.microsoft.com/en-us/research/blog/', parse: parseFeed, type: 'research', hosts: ['microsoft.com'] },
+
+  // a lab's posts come before its changelogs, and those before its uploads
+  ...FEEDS,
+  ...PAGES_A,
+  ...PAGES_B,
+  ...DATED,
+  ...HUBS,
 ];

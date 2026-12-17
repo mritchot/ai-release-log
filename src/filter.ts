@@ -1,6 +1,8 @@
+import { FAMILY_BY_ID, kindOf, PRODUCT_BY_ID } from './families.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES, hasSources } from './labs.ts';
 import { familyOf } from './parse.ts';
-import type { Entry, EntryType, Stage, Weights } from './types.ts';
+import { DATED } from './sources/dated.ts';
+import type { Entry, EntryType, Kind, Stage, Weights } from './types.ts';
 import { CJK, countryName, cut } from './util.ts';
 
 export type Scope = 'frontier' | 'all';
@@ -13,8 +15,11 @@ export type WeightsChoice = Weights | 'none';
 export interface Filters {
   scope: Scope;
   lab: string[];
+  model: string[];
+  product: string[];
   weights: WeightsChoice[];
   type: EntryType[];
+  kind: Kind[];
   stage: Stage[];
   country: string[];
   days: number | null;
@@ -26,20 +31,30 @@ export interface Option {
   label: string;
 }
 
-export type Facet = 'lab' | 'weights' | 'type' | 'stage' | 'country';
+export type Facet = 'lab' | 'model' | 'product' | 'weights' | 'type' | 'kind' | 'stage' | 'country';
+/** In the order of the query string. */
+export const FACETS: readonly Facet[] = ['lab', 'model', 'product', 'weights', 'type', 'kind', 'stage', 'country'];
 
 export const TYPES: readonly { value: EntryType; label: string }[] = [
-  { value: 'model', label: 'Model release' },
-  { value: 'api', label: 'API and developers' },
-  { value: 'product', label: 'Product' },
+  { value: 'model', label: 'New model' },
+  { value: 'product', label: 'Apps and features' },
+  { value: 'api', label: 'For developers' },
+  { value: 'pricing', label: 'Pricing and limits' },
   { value: 'research', label: 'Research' },
-  { value: 'safety', label: 'Safety and policy' },
-  { value: 'company', label: 'Company' },
+  { value: 'safety', label: 'Safety, security and policy' },
+  { value: 'company', label: 'Company news' },
+];
+export const KINDS: readonly { value: Kind; label: string }[] = [
+  { value: 'text', label: 'Text and multimodal' },
+  { value: 'image', label: 'Image' },
+  { value: 'video', label: 'Video' },
+  { value: 'audio', label: 'Speech and music' },
+  { value: 'other', label: 'Other' },
 ];
 export const STAGES: readonly { value: Stage; label: string }[] = [
   { value: 'preview', label: 'Preview or beta' },
-  { value: 'ga', label: 'Generally available' },
-  { value: 'retired', label: 'Deprecated or retired' },
+  { value: 'ga', label: 'Available now' },
+  { value: 'retired', label: 'Being retired' },
 ];
 export const WEIGHTS: readonly { value: WeightsChoice; label: string }[] = [
   { value: 'open', label: 'Open weights' },
@@ -64,8 +79,11 @@ const inScope = (scope: Scope, labId: string): boolean => {
 
 const ALLOWED: Record<Facet, (v: string) => boolean> = {
   lab: (v) => LAB_BY_ID.has(v),
+  model: (v) => FAMILY_BY_ID.has(v),
+  product: (v) => PRODUCT_BY_ID.has(v),
   weights: (v) => WEIGHTS.some((o) => o.value === v),
   type: (v) => TYPES.some((o) => o.value === v),
+  kind: (v) => KINDS.some((o) => o.value === v),
   stage: (v) => STAGES.some((o) => o.value === v),
   country: (v) => LABS.some((l) => l.country !== '' && l.country === v),
 };
@@ -81,27 +99,42 @@ const given = (params: URLSearchParams, facet: Facet): string[] => [
   ),
 ];
 
-/** The first facet that has values, none of them known. */
-export function unknownFilter(params: URLSearchParams): Facet | null {
-  return FACETS.find((facet) => {
-    const values = given(params, facet);
-    return values.length > 0 && !values.some(ALLOWED[facet]);
-  }) ?? null;
+/** The first name that is not a filter, or whose values are all unknown. */
+export function unknownFilter(params: URLSearchParams): string | null {
+  for (const name of new Set(params.keys())) {
+    // added to links by mail and advertising tools
+    if (/^(?:utm_|fbclid$|gclid$|ref$)/.test(name) || name === 'q') continue;
+    const facet = FACETS.find((x) => x === name);
+    const values = facet ? given(params, facet) : params.getAll(name).filter(Boolean);
+    const known = (v: string): boolean =>
+      facet ? ALLOWED[facet](v) : name === 'scope' ? v === 'frontier' || v === 'all' : name === 'days' && PERIODS.some((p) => String(p.value) === v);
+    if (values.length > 0 && !values.some(known)) return name;
+  }
+  return null;
 }
+
+/** The lab a value belongs to, for the filters that have one. */
+export const labOf = (facet: Facet, value: string): string | undefined =>
+  facet === 'lab' ? value : facet === 'model' ? FAMILY_BY_ID.get(value)?.lab : facet === 'product' ? PRODUCT_BY_ID.get(value)?.lab : undefined;
 
 /** Reads the query string. Unknown values are dropped. */
 export function parseFilters(params: URLSearchParams): Filters {
   const pick = <T extends string>(facet: Facet): T[] => given(params, facet).filter(ALLOWED[facet]) as T[];
+  const frontier = (facet: Facet, v: string): boolean => inScope('frontier', labOf(facet, v) ?? '');
   // without the script, the form can send a lab the chosen scope leaves out
-  const lab = pick<string>('lab').filter((id) => params.get('scope') !== 'frontier' || inScope('frontier', id));
+  const [lab = [], model = [], product = []] = (['lab', 'model', 'product'] as const).map((facet) => pick<string>(facet).filter((v) => params.get('scope') !== 'frontier' || frontier(facet, v)));
   // a link to a lab outside the frontier group implies the wider scope
-  const scope: Scope = params.get('scope') === 'all' || lab.some((id) => !inScope('frontier', id)) ? 'all' : 'frontier';
+  const outside = lab.some((v) => !frontier('lab', v)) || model.some((v) => !frontier('model', v)) || product.some((v) => !frontier('product', v));
+  const scope: Scope = params.get('scope') === 'all' || outside ? 'all' : 'frontier';
   const days = Number(params.get('days'));
   return {
     scope,
     lab,
+    model,
+    product,
     weights: pick<WeightsChoice>('weights'),
     type: pick<EntryType>('type'),
+    kind: pick<Kind>('kind'),
     stage: pick<Stage>('stage'),
     country: pick<string>('country'),
     days: PERIODS.some((p) => p.value === days) ? days : null,
@@ -113,7 +146,7 @@ export function parseFilters(params: URLSearchParams): Filters {
 export function toQuery(f: Filters, extra: Record<string, string> = {}): string {
   const p = new URLSearchParams();
   if (f.scope === 'all') p.set('scope', 'all');
-  for (const key of ['lab', 'weights', 'type', 'stage', 'country'] as const) for (const v of f[key]) p.append(key, v);
+  for (const key of FACETS) for (const v of f[key]) p.append(key, v);
   if (f.days) p.set('days', String(f.days));
   if (f.q) p.set('q', f.q);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
@@ -126,25 +159,30 @@ export function without(f: Filters, facet: Facet, value: string): Filters {
   return { ...f, [facet]: (f[facet] as string[]).filter((v) => v !== value) };
 }
 
-export const weightsOf = (e: Entry): WeightsChoice | null => e.weights ?? (e.type === 'model' ? 'none' : null);
+export const weightsOf = (e: Entry): WeightsChoice | null => (e.type === 'model' ? (e.weights ?? 'none') : null);
 
-const valueOf: Record<Facet, (e: Entry) => string | null> = {
-  lab: (e) => e.lab,
-  weights: weightsOf,
-  type: (e) => e.type,
-  stage: (e) => e.stage,
-  country: (e) => LAB_BY_ID.get(e.lab)?.country ?? null,
+const some = (v: string | null | undefined): readonly string[] => (v ? [v] : []);
+const valuesOf: Record<Facet, (e: Entry) => readonly string[]> = {
+  lab: (e) => [e.lab],
+  model: (e) => e.models,
+  product: (e) => e.products,
+  weights: (e) => some(weightsOf(e)),
+  type: (e) => [e.type],
+  kind: (e) => some(e.kind),
+  stage: (e) => some(e.stage),
+  country: (e) => some(LAB_BY_ID.get(e.lab)?.country),
 };
-const FACETS: readonly Facet[] = ['lab', 'weights', 'type', 'stage', 'country'];
 
 const fold = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+/** For search, "GPT-6", "gpt 6" and "gpt_6" are the same words. */
+const loose = (s: string): string => fold(s).replace(/[-_\u2010-\u2015]/g, ' ');
 
 const folded = new WeakMap<Entry, string>();
 /** What a search looks through, folded once per entry. */
 function searchable(e: Entry): string {
   let text = folded.get(e);
   if (text === undefined) {
-    text = fold(`${e.title} ${e.summary} ${LAB_BY_ID.get(e.lab)?.name ?? ''} ${ALIASES[e.lab] ?? ''}`);
+    text = loose(`${e.title} ${e.summary} ${LAB_BY_ID.get(e.lab)?.name ?? ''} ${ALIASES[e.lab] ?? ''} ${e.models.map((m) => FAMILY_BY_ID.get(m)?.name ?? '').join(' ')}`);
     folded.set(e, text);
   }
   return text;
@@ -157,8 +195,7 @@ function matches(e: Entry, f: Filters, now: number, terms: string[], skip?: Face
     if (facet === skip) continue;
     const chosen = f[facet] as string[];
     if (chosen.length === 0) continue;
-    const v = valueOf[facet](e);
-    if (v === null || !chosen.includes(v)) return false;
+    if (!valuesOf[facet](e).some((v) => chosen.includes(v))) return false;
   }
   if (terms.length > 0) {
     const text = searchable(e);
@@ -167,7 +204,7 @@ function matches(e: Entry, f: Filters, now: number, terms: string[], skip?: Face
   return true;
 }
 
-const termsOf = (q: string): string[] => fold(q).replace(/["“”]/g, ' ').split(' ').filter(Boolean);
+const termsOf = (q: string): string[] => fold(q).replace(/["“”]/g, ' ').split(' ').map((t) => loose(t).trim()).filter(Boolean);
 
 export function applyFilters(entries: readonly Entry[], f: Filters, now: number): Entry[] {
   const terms = termsOf(f.q);
@@ -183,8 +220,7 @@ export function countOptions(entries: readonly Entry[], f: Filters, now: number)
   for (const facet of FACETS) {
     const map = new Map<string, number>();
     for (const e of entries) {
-      const v = valueOf[facet](e);
-      if (v !== null && matches(e, f, now, terms, facet)) map.set(v, (map.get(v) ?? 0) + 1);
+      if (matches(e, f, now, terms, facet)) for (const v of valuesOf[facet](e)) map.set(v, (map.get(v) ?? 0) + 1);
     }
     out[facet] = map;
   }
@@ -193,8 +229,29 @@ export function countOptions(entries: readonly Entry[], f: Filters, now: number)
 
 /** The labs a scope offers: the ones the collector follows. */
 export function labOptions(scope: Scope): Option[] {
-  return LABS.filter((l) => hasSources(l.id) && inScope(scope, l.id)).map((l) => ({ value: l.id, label: l.name }));
+  return LABS.filter((l) => hasSources(l.id) && inScope(scope, l.id))
+    .sort((a, b) => Number(b.frontier ?? false) - Number(a.frontier ?? false) || (a.frontier ? 0 : a.name.localeCompare(b.name)))
+    .map((l) => ({ value: l.id, label: l.name }));
 }
+
+export interface TopicOptions {
+  model: Option[];
+  product: Option[];
+}
+/** The model families and products that have announcements from the chosen
+ *  labs, or from the scope when none is chosen. Most announcements first. */
+export function topicOptions(entries: readonly Entry[], f: Pick<Filters, 'scope' | 'lab'>): TopicOptions {
+  const list = (facet: 'model' | 'product'): Option[] => {
+    const counts = new Map<string, number>();
+    for (const e of entries) if (f.lab.length > 0 ? f.lab.includes(e.lab) : inScope(f.scope, e.lab)) for (const v of valuesOf[facet](e)) counts.set(v, (counts.get(v) ?? 0) + 1);
+    return [...counts.entries()]
+      .map(([value, n]) => ({ value, n, label: topicName(facet, value) }))
+      .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label))
+      .map(({ value, label }) => ({ value, label }));
+  };
+  return { model: list('model'), product: list('product') };
+}
+export const topicName = (facet: 'model' | 'product', id: string): string => (facet === 'model' ? FAMILY_BY_ID : PRODUCT_BY_ID).get(id)?.name ?? id;
 
 export function countryOptions(scope: Scope): Option[] {
   const codes = new Set(LABS.filter((l) => hasSources(l.id) && inScope(scope, l.id)).map((l) => l.country));
@@ -206,8 +263,11 @@ export function describe(f: Filters): string {
   const parts: string[] = [];
   if (f.lab.length > 0) parts.push(f.lab.map((id) => LAB_BY_ID.get(id)?.name ?? id).join(', '));
   else parts.push(f.scope === 'all' ? 'All labs' : 'Frontier labs');
+  if (f.model.length > 0) parts.push(f.model.map((v) => topicName('model', v)).join(', '));
+  if (f.product.length > 0) parts.push(f.product.map((v) => topicName('product', v)).join(', '));
   if (f.weights.length > 0) parts.push(f.weights.map((v) => labelOf(WEIGHTS, v)).join(', '));
   if (f.type.length > 0) parts.push(f.type.map((v) => labelOf(TYPES, v)).join(', '));
+  if (f.kind.length > 0) parts.push(f.kind.map((v) => labelOf(KINDS, v)).join(', '));
   if (f.stage.length > 0) parts.push(f.stage.map((v) => labelOf(STAGES, v)).join(', '));
   if (f.country.length > 0) parts.push(f.country.map(countryName).join(', '));
   if (f.days) parts.push(labelOf(PERIODS, f.days));
@@ -255,17 +315,31 @@ const subject = (title: string): string =>
 /** A model's name without its trailing version, when the other name has none. */
 const unversioned = (name: string, other: string): string => (/\d/.test(other) ? name : name.replace(/(?: \d+)+$/, ''));
 
+/** What a launch names once its opening and its availability are gone:
+ *  "Introducing Claude Ship" and "Claude Ship is now available in beta". */
+const launched = (title: string): string =>
+  key(
+    title
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/^\s*what[’']s new: /i, '')
+      .replace(/^\s*(?:(?:introducing|announcing|releasing|previewing|launching|meet)\s+)(?:the |our )?/i, '')
+      .split(/[:：—–]/)[0]
+      ?.replace(/\s+(?:(?:is|are)\s+)?(?:now\s+)?(?:(?:generally\s+)?available|(?:in\s+)?(?:(?:public|private|open|limited|research)\s+)?(?:beta|preview))\b.*$/i, '') ?? '',
+  );
+
 /** Same announcement under two titles: equal, or one is the part of the
  *  other that stands before its colon, or both release the same model. */
 const sameTitle = (a: Entry, b: Entry): boolean => {
   const [ka, kb] = [key(a.title), key(b.title)];
   const near = Math.abs(a.published - b.published) <= 3 * DAY;
   if (near && (ka === kb || head(a.title) === kb || head(b.title) === ka)) return true;
+  const what = launched(a.title);
+  if (near && a.source !== b.source && a.stage !== 'retired' && b.stage !== 'retired' && what.length > 3 && what === launched(b.title)) return true;
   return a.type === 'model' && b.type === 'model' && a.stage !== 'retired' && b.stage !== 'retired' && subject(a.title) === subject(b.title) && /\d/.test(subject(a.title));
 };
 
 /** A post, then a line in release notes, then one in a developer changelog. */
-const NOTES = new Set(['anthropic-changelog', 'anthropic-changelog-feed', 'openai-release-notes', 'google-app', 'google-gemma', 'spacexsi-app', 'minimax-models', 'alibaba-models', 'zai-api']);
+const NOTES = new Set([...DATED.map((s) => s.id), 'anthropic-changelog', 'anthropic-changelog-feed', 'openai-release-notes', 'google-app', 'google-gemma', 'spacexsi-app', 'minimax-models', 'alibaba-models', 'zai-api']);
 const RANK = new Map(SOURCES.map((s) => [s.id, s.type === 'api' ? 2 : NOTES.has(s.id) ? 1 : 0]));
 /** "Introducing X" and "X" name the release; "X in Codex" is about a part. */
 const plainName = (title: string): boolean => key(title.split(/[:：]/)[0]?.replace(OPENING, '') ?? '') === subject(title);
@@ -284,6 +358,7 @@ const better = (a: Entry, b: Entry): boolean => {
  *    when the announcement came before the upload.
  *  - An upload made up to three weeks before the announcement (60 days when
  *    the announcement is of that model and nothing else), or two days after it, is part of that announcement and gets no entry of its own.
+ *  - Variants of a model that one page lists on the same day are one entry.
  *  - Of two entries for one announcement, for example on the blog and in the API
  *    changelog, the post stays. They are one when the titles agree within three
  *    days, or when both release the same model within eight. */
@@ -303,13 +378,23 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       for (const m of models) {
         // a post filed as product news is the release when its title is only
         // the model's name: "Introducing Timestral"
-        const same = m.e.type === 'model' ? names(m.text, u.full) || names(m.text, u.name) : m.e.type === 'product' && m.about === unversioned(u.name, m.about);
+        const same = m.e.type === 'model' ? names(m.text, u.full) || names(m.text, u.name) : (m.e.type === 'product' || m.e.type === 'research') && m.about === unversioned(u.name, m.about);
         if (!same) continue;
         if (m.e.weights !== 'open' || m.e.type !== 'model') change.set(m.e.id, { type: 'model', weights: 'open' });
         const after = m.e.published - u.e.published;
         // a repository can be made long before its model is announced
         if (after >= -2 * DAY && after <= (m.about === u.name ? 60 : 21) * DAY) drop.add(u.e.id);
       }
+    }
+    // variants a lab put out the same day, "X" with "X Turbo" and "X Base", are
+    // one release, which lists them
+    const whole = new Map(list.filter((e) => !drop.has(e.id) && e.type === 'model' && (HUB.test(e.title) || !/\s/.test(e.title))).map((e) => [e, key(e.title.replace(HUB, ''))] as const));
+    for (const [e, name] of whole) {
+      if (drop.has(e.id)) continue;
+      const variants = [...whole].filter(([v, other]) => v !== e && !drop.has(v.id) && v.source === e.source && Math.abs(v.published - e.published) <= DAY && other.startsWith(`${name} `)).map(([v]) => v);
+      if (variants.length < 2) continue;
+      for (const v of variants) drop.add(v.id);
+      change.set(e.id, { ...change.get(e.id), summary: `${e.summary} Also released: ${variants.map((v) => v.title.replace(HUB, '')).join(', ')}.`.trim() });
     }
     const kept: Entry[] = [];
     for (const e of list) {
@@ -332,9 +417,13 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       // subscribers already have whichever came first, so its id goes on
       const first = [stay, go].sort((a, b) => a.seen - b.seen || (a.id < b.id ? -1 : 1))[0] ?? stay;
       const feedId = change.get(first.id)?.feedId ?? first.id;
-      change.set(stay.id, { ...change.get(stay.id), feedId, type, stage: stay.stage ?? go.stage, weights: change.get(go.id)?.weights ?? change.get(stay.id)?.weights ?? stay.weights ?? go.weights });
+      const both = (k: 'models' | 'products'): string[] => [...new Set([...stay[k], ...(change.get(stay.id)?.[k] ?? []), ...go[k]])];
+      change.set(stay.id, { ...change.get(stay.id), feedId, type, models: both('models'), products: both('products'), stage: stay.stage ?? go.stage, weights: change.get(go.id)?.weights ?? change.get(stay.id)?.weights ?? stay.weights ?? go.weights });
       if (stay !== twin) kept[kept.indexOf(twin)] = stay;
     }
   }
-  return entries.filter((e) => !drop.has(e.id)).map((e) => ({ ...e, ...change.get(e.id) }));
+  return entries
+    .filter((e) => !drop.has(e.id))
+    .map((e) => ({ ...e, ...change.get(e.id) }))
+    .map((e) => ({ ...e, kind: e.type === 'model' ? kindOf(e, e.models) : null }));
 }

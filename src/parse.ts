@@ -164,15 +164,30 @@ interface HubModel {
   private?: unknown;
 }
 
-/** Suffixes that mark another file format, precision or training stage of
- *  the same model, not a release of its own. */
-const VARIANT =
-  /[-_.](?:fp8|fp16|bf16|fp4|nf4|int4|int8|w4a16|w8a8|[qt]?\d{1,2}bit|\d{1,2}bit|gguf|gptq|awq|mlx|onnx|nvfp4|mxfp4|mxfp8|autoround|executorch|pte|rl|mopd|exl2|base|instruct|it|chat|thinking|dspark|dflash|eagle3?|draft|assistant|hf|pytorch|qat|q4_0|unquantized)(?=$|[-_.])/gi;
+/** Marks of another file format or precision of the same model, anywhere in
+ *  its name. */
+const FORMAT =
+  /[-_.](?:fp8|fp16|bf16|fp4|nf4|int4|int8|w4a(?:4|16|fp8)|w8a(?:8|16)|nvfp4(?:a16)?|mxfp[48]|[qt]?\d{1,2}bit|q[48](?:_[0k](?:_[ms])?)?|gguf|gptq|awq|mlx|onnx|autoround|executorch|pte|exl2|unquantized|safetensors|diffusers|comfyui|vllm|litert(?:[-_]lm)?|coreml|rl|mopd|mtp|dspark|dflash|eagle3?|draft|assistant|hf|pytorch|qat)(?=$|[-_.])/gi;
+/** Training stages. They name a variant only at the end: elsewhere "it" is
+ *  Italian and "Thinking" a product. */
+const STAGE = /[-_.](?:base|instruct|it|chat|thinking)$/i;
 const SIZE = /[-_.](?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?=$|[-_.])/gi;
 
-/** The name shared by the variants of one release. */
+/** A repository's name without the marks of one of its versions. */
+function plainModel(name: string): string {
+  let out = name.replace(/(?<=\d)(?<!q\d)_(?=\d(?:$|[-_]))/g, '.');
+  // neighbors share a separator, so one pass can miss every second mark
+  for (let last = ''; last !== out; ) {
+    last = out;
+    out = out.replace(FORMAT, '').replace(STAGE, '');
+  }
+  return out.replace(/[-_.]+$/, '') || name;
+}
+
+/** The name shared by the versions of one release. */
 export function familyOf(name: string): string {
-  return `${name}`.replace(VARIANT, '').replace(VARIANT, '').replace(SIZE, '').replace(SIZE, '').replace(/[-_.]+$/, '');
+  const out = plainModel(name);
+  return out.replace(SIZE, '').replace(SIZE, '').replace(/[-_.]+$/, '') || out;
 }
 
 const TASKS: Record<string, string> = {
@@ -200,7 +215,9 @@ const TASKS: Record<string, string> = {
 export function parseHub(body: string): RawItem[] {
   const list = JSON.parse(body) as HubModel[];
   if (!Array.isArray(list)) return [];
-  const groups: { family: string; first: number; names: string[]; label: string; url: string; task: string; license: string }[] = [];
+  const groups: { family: string; shared: string; first: number; names: string[]; labels: Set<string>; label: string; url: string; task: string; license: string }[] = [];
+  // a date code at the end says when, which the announcement's date does
+  const spaced = (name: string): string => name.replace(/[-_]+/g, ' ').replace(/ (?:20)?\d{6}$/, '').trim();
   const models = list
     .filter((m): m is HubModel & { id: string; createdAt: string } => typeof m.id === 'string' && typeof m.createdAt === 'string' && m.private !== true)
     .map((m) => ({ ...m, at: Math.floor(Date.parse(m.createdAt) / 1000) }))
@@ -208,20 +225,24 @@ export function parseHub(body: string): RawItem[] {
     .sort((a, b) => a.at - b.at);
   for (const m of models) {
     const name = m.id.split('/')[1] ?? m.id;
-    const family = familyOf(name).toLowerCase();
+    const shared = familyOf(name);
+    const family = shared.toLowerCase();
     const tags = Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === 'string') : [];
-    const label = name.replace(VARIANT, '').replace(VARIANT, '').replace(/[-_]+/g, ' ').trim() || name;
+    const label = spaced(plainModel(name)) || name;
     // the same size again is another format, however late; another size within
     // a week is the same release
-    const g = groups.find((x) => x.label.toLowerCase() === label.toLowerCase() || (x.family === family && m.at - x.first <= 7 * 86400));
+    const g = groups.find((x) => x.labels.has(label.toLowerCase()) || (x.family === family && m.at - x.first <= 7 * 86400));
     if (g) {
       g.names.push(name);
+      g.labels.add(label.toLowerCase());
       continue;
     }
     groups.push({
       family,
+      shared: spaced(shared),
       first: m.at,
       names: [name],
+      labels: new Set([label.toLowerCase()]),
       label,
       url: `https://huggingface.co/${m.id}`,
       task: TASKS[String(m.pipeline_tag)] ?? 'Model',
@@ -236,7 +257,8 @@ export function parseHub(body: string): RawItem[] {
     return {
       // the plainest name is the main repository
       url: g.url.replace(/[^/]+$/, main),
-      title: `${g.label} weights on Hugging Face`,
+      // several sizes are announced under the name they share
+      title: `${g.labels.size > 1 ? g.shared : g.label} weights on Hugging Face`,
       summary: `${g.task} with downloadable weights. ${license}.${also}`,
       published: g.first,
       hasTime: true,
@@ -247,6 +269,6 @@ export function parseHub(body: string): RawItem[] {
 }
 
 function licenseName(id: string): string {
-  const known: Record<string, string> = { mit: 'MIT', 'apache-2.0': 'Apache 2.0', gemma: 'Gemma', 'cc-by-4.0': 'CC BY 4.0', 'cc-by-nc-4.0': 'CC BY-NC 4.0' };
+  const known: Record<string, string> = { mit: 'MIT', 'apache-2.0': 'Apache 2.0', gemma: 'Gemma', 'cc-by-4.0': 'CC BY 4.0', 'cc-by-nc-4.0': 'CC BY-NC 4.0', 'cc-by-sa-4.0': 'CC BY-SA 4.0', 'cc-by-nc-sa-4.0': 'CC BY-NC-SA 4.0', 'openmdw-1.1': 'OpenMDW 1.1', 'openrail': 'OpenRAIL', 'apple-amlr': 'Apple research', 'h-research': 'H Company research' };
   return known[id] ?? id;
 }

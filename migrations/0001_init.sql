@@ -2,7 +2,7 @@
 CREATE TABLE entries (
   id TEXT PRIMARY KEY,              -- lab id and a hash of the announcement's URL
   lab TEXT NOT NULL,
-  source TEXT NOT NULL,             -- source id from src/labs.ts
+  source TEXT NOT NULL,             -- source id from src/sources.ts
   url TEXT NOT NULL,
   title TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT '',
@@ -11,6 +11,7 @@ CREATE TABLE entries (
   type TEXT NOT NULL,
   stage TEXT,
   weights TEXT,                     -- open or closed, model releases only
+  tags TEXT NOT NULL DEFAULT '[]',  -- the source's own categories, a JSON list
   first_seen INTEGER NOT NULL,
   enriched INTEGER NOT NULL DEFAULT 0  -- 1 once the page was read for a summary
 );

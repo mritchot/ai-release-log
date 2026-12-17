@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ai-labs-changelog",
+  "name": "ai-lab-releases",
   "main": "src/index.ts",
   // Fonts, CSS, scripts and the favicon; the Worker answers every other path.
   "assets": { "directory": "./public", "binding": "ASSETS" },
@@ -9,20 +9,20 @@
   "workers_dev": false,
   "preview_urls": false,
   "vars": {
-    // Absolute links in the feeds. Set to the launch domain before deploying.
+    // Absolute links in the feeds. Set to https://ailabreleases.com before deploying.
     "SITE_URL": "http://localhost:8790"
   },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "ai-labs-changelog",
-      // Local only. Replace with the id from `wrangler d1 create ai-labs-changelog`.
+      "database_name": "ai-lab-releases",
+      // Local only. Replace with the id from `wrangler d1 create ai-lab-releases`.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
-  // Every 15 minutes: check each lab's official sources for new announcements.
+  // Every 5 minutes a third of the sources, so each is read every 15 minutes.
   // Needs Workers Paid: a run makes more requests than the Free plan allows.
   "limits": { "cpu_ms": 30000 },
-  "triggers": { "crons": ["*/15 * * * *"] }
+  "triggers": { "crons": ["*/5 * * * *"] }
 }

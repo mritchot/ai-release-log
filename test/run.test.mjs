@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { collectAll } from '../src/collect.ts';
+import { collectAll, RUN_SIZE } from '../src/collect.ts';
+import { SOURCES } from '../src/sources.ts';
 
 console.log = () => {};
 console.warn = () => {};
@@ -35,9 +36,9 @@ const upload = (name, day) => ({ id: `inclusionAI/${name}`, createdAt: `2026-${d
 test('a release keeps its row when its first upload leaves the list', async () => {
   const env = database();
   serve({ [HUB]: [upload('Ling-9-flash', '12-01'), upload('Ling-9-flash-FP8', '12-03')] });
-  await collectAll(env, NOW);
+  await collectAll(env, NOW, Infinity);
   serve({ [HUB]: [upload('Ling-9-flash-FP8', '12-03'), upload('Ring-9-mini', '12-17')] });
-  await collectAll(env, NOW + 900);
+  await collectAll(env, NOW + 900, Infinity);
   assert.deepEqual(env.rows('SELECT title, published FROM entries ORDER BY published'), [
     { title: 'Ling 9 flash weights on Hugging Face', published: Date.UTC(2026, 11, 1) / 1000 },
     { title: 'Ring 9 mini weights on Hugging Face', published: NOW + 900 },
@@ -51,10 +52,10 @@ test('a list whose items all stop passing is reported, and others go on', async 
   const env = database();
   const state = () => env.rows("SELECT ok, error, last_ok FROM source_state WHERE source = 'openai-news'")[0];
   serve({ [OPENAI]: feed([['Introducing GPT-9', 'https://openai.com/index/gpt-9', 'Product']]) });
-  await collectAll(env, NOW);
+  await collectAll(env, NOW, Infinity);
   assert.deepEqual(state(), { ok: 1, error: null, last_ok: NOW });
   serve({ [OPENAI]: feed([['Introducing GPT-9', 'https://elsewhere.example/gpt-9', 'Product']]), [HUB]: [upload('Ling-9-flash', '12-16')] });
-  await collectAll(env, NOW + 900);
+  await collectAll(env, NOW + 900, Infinity);
   assert.deepEqual(state(), { ok: 0, error: 'no announcement passed the checks', last_ok: NOW });
   assert.equal(env.rows("SELECT count(*) AS n FROM entries WHERE source LIKE 'inclusionai%'")[0].n, 1);
 });
@@ -64,8 +65,32 @@ test('a page that fails once is read again for its summary and date', async () =
   const post = 'https://deepmind.google/blog/gemini-9/';
   const list = { 'https://deepmind.google/blog/rss.xml': feed([['Introducing Gemini 9', post]]) };
   serve({ ...list, [post]: new Error('reset') });
-  await collectAll(env, NOW);
+  await collectAll(env, NOW, Infinity);
   serve({ ...list, [post]: '<meta property="og:description" content="Our model."><script>{"datePublished":"2026-12-12T09:00:00Z"}</script>' });
-  await collectAll(env, NOW + 900);
+  await collectAll(env, NOW + 900, Infinity);
   assert.deepEqual(env.rows('SELECT summary, published FROM entries'), [{ summary: 'Our model.', published: Date.UTC(2026, 11, 12, 9) / 1000 }]);
+});
+
+test('three runs read every source once, and a shared address once', async () => {
+  const env = database();
+  const asked = new Map();
+  globalThis.fetch = async (url) => {
+    asked.set(url, (asked.get(url) ?? 0) + 1);
+    return new Response('', { status: 404 });
+  };
+  for (const i of [0, 1, 2]) await collectAll(env, NOW + i * 300);
+  assert.ok(RUN_SIZE < 150);
+  assert.equal(env.rows('SELECT count(*) AS n FROM source_state')[0].n, SOURCES.length);
+  assert.ok([...asked.values()].every((n) => n <= 2));
+  assert.ok(asked.get('https://huggingface.co/blog/feed.xml') <= 2);
+});
+
+test('a quiet list, whose items are only filtered out, is not a failure', async () => {
+  const env = database();
+  const post = (title) => feed([[title, 'https://elevenlabs.io/blog/x', '']]);
+  serve({ 'https://elevenlabs.io/blog/rss.xml': post('Introducing Eleven v9') });
+  await collectAll(env, NOW, Infinity);
+  serve({ 'https://elevenlabs.io/blog/rss.xml': post('A guide to voices') });
+  await collectAll(env, NOW + 900, Infinity);
+  assert.equal(env.rows("SELECT ok FROM source_state WHERE source = 'elevenlabs-blog'")[0].ok, 1);
 });

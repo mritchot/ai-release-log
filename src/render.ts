@@ -1,11 +1,16 @@
 import {
   countryOptions,
   describe,
+  FACETS,
+  KINDS,
   labelOf,
+  labOf,
   labOptions,
   parseFilters,
   PERIODS,
   STAGES,
+  topicName,
+  topicOptions,
   toQuery,
   TYPES,
   WEIGHTS,
@@ -15,6 +20,7 @@ import {
   type Facet,
   type Filters,
   type Option,
+  type TopicOptions,
   type WeightsChoice,
 } from './filter.ts';
 import { FEED_DAYS, FEED_MIN } from './feeds.ts';
@@ -107,6 +113,9 @@ const nameOf: Record<Facet, (v: string) => string> = {
   lab: (v) => LAB_BY_ID.get(v)?.name ?? v,
   weights: (v) => labelOf(WEIGHTS, v),
   type: (v) => labelOf(TYPES, v),
+  model: (v) => topicName('model', v),
+  product: (v) => topicName('product', v),
+  kind: (v) => labelOf(KINDS, v),
   stage: (v) => labelOf(STAGES, v),
   country: countryName,
 };
@@ -120,6 +129,9 @@ const lang = (text: string): string => {
 const only = (scope: Filters['scope'], facet: Facet, value: string): string =>
   `/${esc(toQuery({ ...parseFilters(new URLSearchParams()), scope, [facet]: [value] }))}`;
 
+/** A roundup can name many models; its row shows the first few. */
+const MAX_MODEL_TAGS = 3;
+
 function row(e: Entry, scope: Filters['scope']): string {
   const lab = LAB_BY_ID.get(e.lab);
   const weights = weightsOf(e);
@@ -129,6 +141,7 @@ function row(e: Entry, scope: Filters['scope']): string {
     weights ? tag('weights', weights, labelOf(WEIGHTS, weights), mark(weights)) : '',
     tag('type', e.type, labelOf(TYPES, e.type)),
     e.stage ? tag('stage', e.stage, labelOf(STAGES, e.stage)) : '',
+    ...e.models.slice(0, MAX_MODEL_TAGS).map((m) => tag('model', m, esc(topicName('model', m)))),
   ].join('');
   return `<li class="post" id="e-${esc(e.id)}"><article>
 <p class="kicker caption"><a href="${only(scope, 'lab', e.lab)}">${esc(lab?.name ?? e.lab)}</a><time datetime="${isoDay(e.published)}">${shortDay(e.published)}</time></p>
@@ -156,25 +169,43 @@ interface Group {
   open: boolean;
   /** Explains a filter whose reach is not plain from its name. */
   hint?: string;
+  /** Options shown before "Show all". */
+  first?: number;
 }
+
+/** Options past which a group gets a box to find one by name. */
+const FIND_FROM = 40;
 
 const frontierCountries = new Set(countryOptions('frontier').map((o) => o.value));
 
+/** Whether the default view offers this value, so the script can untick the
+ *  others when the reader returns to it. */
+const isFrontier = (facet: Facet, value: string): boolean =>
+  facet === 'country' ? frontierCountries.has(value) : LAB_BY_ID.get(labOf(facet, value) ?? '')?.frontier === true;
+
 function checks(g: Group, f: Filters, counts: Counts): string {
   const chosen = f[g.facet] as string[];
-  // a chosen value stays in the form when the scope does not offer it
+  const option = (o: Option): string => {
+    const n = counts[g.facet].get(o.value) ?? 0;
+    const on = chosen.includes(o.value);
+    const m = g.facet === 'weights' ? mark(o.value as WeightsChoice) : '';
+    return `<li><label${n === 0 && !on ? ' class="none"' : ''}><input type="checkbox" name="${g.facet}" value="${esc(o.value)}"${on ? ' checked' : ''}${isFrontier(g.facet, o.value) ? ' data-frontier' : ''}><span class="opt">${m}${esc(o.label)}</span><span class="n">${fmt(n)}</span></label></li>`;
+  };
+  // a chosen value stays in the form when the group does not offer it
   const missing = chosen.filter((v) => !g.options.some((o) => o.value === v)).map((v) => ({ value: v, label: nameOf[g.facet](v) }));
-  const rows = [...g.options, ...missing]
-    .map((o) => {
-      const n = counts[g.facet].get(o.value) ?? 0;
-      const on = chosen.includes(o.value);
-      const m = g.facet === 'weights' ? mark(o.value as WeightsChoice) : '';
-      return `<li><label${n === 0 && !on ? ' class="none"' : ''}><input type="checkbox" name="${g.facet}" value="${esc(o.value)}"${on ? ' checked' : ''}${(g.facet === 'lab' && LAB_BY_ID.get(o.value)?.frontier) || (g.facet === 'country' && frontierCountries.has(o.value)) ? ' data-frontier' : ''}><span class="opt">${m}${esc(o.label)}</span><span class="n">${fmt(n)}</span></label></li>`;
-    })
-    .join('');
+  const split = g.first && g.options.length > g.first + 2 ? g.first : g.options.length;
+  const rest = g.options.slice(split);
+  const more = rest.length > 0
+    ? `<details class="rest" data-facet="${g.facet}-rest"${rest.some((o) => chosen.includes(o.value)) ? ' open' : ''}>
+<summary class="caption">${fmt(rest.length)} more</summary>
+<ul>${rest.map(option).join('')}</ul>
+</details>`
+    : '';
+  const what = g.label.toLowerCase();
+  const find = g.options.length >= FIND_FROM ? `<input class="find" type="search" data-find="${g.facet}" placeholder="Find a ${what}" aria-label="Find a ${what}" autocomplete="off">` : '';
   return `<details class="facet" data-facet="${g.facet}"${g.open || chosen.length > 0 ? ' open' : ''}>
 <summary class="caption">${g.label}${chosen.length > 0 ? `<span class="n">${chosen.length}</span>` : ''}</summary>
-${g.hint ? `<p class="hint caption">${g.hint}</p>` : ''}<ul>${rows}</ul>
+${g.hint ? `<p class="hint caption">${g.hint}</p>` : ''}${find}<ul>${[...missing, ...g.options.slice(0, split)].map(option).join('')}</ul>${more}
 </details>`;
 }
 
@@ -184,17 +215,20 @@ const radio = (name: string, value: string, label: string, on: boolean): string 
 const SEARCH_ICON =
   '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l4.5 4.5"/></svg>';
 
-function filterForm(f: Filters, counts: Counts, matched: number): string {
+function filterForm(f: Filters, counts: Counts, topics: TopicOptions, matched: number): string {
   const frontier = labOptions('frontier').length;
   const all = labOptions('all').length;
   const groups: Group[] = [
-    { facet: 'weights', label: 'Model weights', options: WEIGHTS, open: true, hint: 'Covers announcements about a model. Choosing one hides the rest.' },
-    { facet: 'lab', label: 'Lab', options: labOptions(f.scope), open: false },
+    { facet: 'weights', label: 'Model weights', options: WEIGHTS, open: true, hint: 'Shown on new models. Choosing one hides the rest.' },
+    { facet: 'lab', label: 'Lab', options: labOptions(f.scope), open: false, first: frontier },
+    { facet: 'model', label: 'Model', options: topics.model, open: false, first: 10 },
+    { facet: 'product', label: 'Product', options: topics.product, open: false, first: 10 },
     { facet: 'type', label: 'Type', options: TYPES, open: false },
-    { facet: 'stage', label: 'Launch stage', options: STAGES, open: false },
+    { facet: 'kind', label: 'Kind of model', options: KINDS, open: false, hint: 'Shown on new models. Choosing one hides the rest.' },
+    { facet: 'stage', label: 'Launch stage', options: STAGES, open: false, hint: 'Shown when the lab states it. Choosing one hides the rest.' },
     { facet: 'country', label: 'Country', options: countryOptions(f.scope), open: false },
   ];
-  const active = f.lab.length + f.weights.length + f.type.length + f.stage.length + f.country.length + (f.days ? 1 : 0);
+  const active = FACETS.reduce((n, facet) => n + f[facet].length, f.days ? 1 : 0);
   const q = esc(toQuery(f));
   const reset = active > 0 || f.q ? `<a href="${f.scope === 'all' ? '/?scope=all' : '/'}">Reset</a>` : '';
   return `<form class="filters controls" id="filters" method="get" action="/" role="search" aria-label="Announcements">
@@ -207,7 +241,7 @@ ${radio('scope', 'all', `All labs <span class="n">${all}</span>`, f.scope === 'a
 <div id="facets">
 <div class="filter-head"><h2>Filter</h2>${reset}</div>
 <div class="filter-scroll">
-${groups.map((g) => checks(g, f, counts)).join('\n')}
+${groups.filter((g) => g.options.length > 0 || f[g.facet].length > 0).map((g) => checks(g, f, counts)).join('\n')}
 <details class="facet" data-facet="days"${f.days ? ' open' : ''}>
 <summary class="caption">Date</summary>
 <ul>
@@ -228,7 +262,7 @@ function chips(f: Filters): string {
   const chip = (label: string, next: Filters): void => {
     out.push(`<li><a class="chip tag caption" href="/${esc(toQuery(next))}" aria-label="Remove filter: ${esc(label)}">${esc(label)}<span class="x" aria-hidden="true"></span></a></li>`);
   };
-  for (const facet of ['lab', 'weights', 'type', 'stage', 'country'] as const) {
+  for (const facet of FACETS) {
     for (const v of f[facet]) chip(nameOf[facet](v), without(f, facet, v));
   }
   if (f.days) chip(labelOf(PERIODS, f.days), { ...f, days: null });
@@ -243,12 +277,13 @@ export interface ChangelogView {
   /** Every match, newest first. */
   matches: readonly Entry[];
   counts: Counts;
+  topics: TopicOptions;
   show: number;
   /** Unix seconds of the last completed check, or null before the first. */
   checked: number | null;
 }
 
-export function renderChangelog({ filters: f, matches, counts, show, checked }: ChangelogView): string {
+export function renderChangelog({ filters: f, matches, counts, topics, show, checked }: ChangelogView): string {
   const shown = matches.slice(0, show);
   const more = matches.length - shown.length;
   const nextId = matches[show]?.id;
@@ -275,14 +310,14 @@ ${g.entries.map((e) => row(e, f.scope)).join('\n')}
     noindex: !isDefault,
     main: `<div class="lead">
 <div><h1>Changelog</h1><p class="lede">What the AI labs announced, from their own sites.</p></div>
-${filterForm(f, counts, matches.length)}
+${filterForm(f, counts, topics, matches.length)}
 </div>
 <div class="body">
 <p class="sr-only" id="count" role="status">${count}</p>
 <div class="results" id="results">
 ${active ? `<div class="active"><p class="caption">${count}</p>${active}</div>` : ''}
 ${matches.length > 0 ? list : empty}
-${more > 0 && show >= MAX_SHOW ? `<p class="more">${fmt(more)} older announcements are not shown. Choose a lab, a type or a date to reach them.</p>` : more > 0 ? `<p class="more"><a class="button" href="/${esc(toQuery(f, { show: String(show + PAGE) }))}#e-${esc(nextId ?? '')}">Show ${fmt(Math.min(PAGE, more))} more</a></p>` : ''}
+${more > 0 && show >= MAX_SHOW ? `<p class="more">${fmt(more)} older announcements are not shown. Choose a lab, a model or a type to reach them.</p>` : more > 0 ? `<p class="more"><a class="button" href="/${esc(toQuery(f, { show: String(show + PAGE) }))}#e-${esc(nextId ?? '')}">Show ${fmt(Math.min(PAGE, more))} more</a></p>` : ''}
 <p class="checked caption">${checked ? `Sources last checked <time datetime="${new Date(checked * 1000).toISOString()}">${longDay(checked)}, ${clock(checked)}</time>. Dates are in UTC.` : 'Sources not checked yet.'}</p>
 </div>
 </div>`,
@@ -363,23 +398,26 @@ ${groups
   });
 }
 
-export function renderFeeds(): string {
+export function renderFeeds(entries: readonly Entry[]): string {
+  const { model: families } = topicOptions(entries, { scope: 'frontier', lab: [] });
   const line = (name: string, query: string): string =>
     `<li><span>${name}</span><a href="/feed.xml${esc(query)}" aria-label="${name}, RSS">RSS</a><a href="/atom.xml${esc(query)}" aria-label="${name}, Atom">Atom</a></li>`;
-  const each = LABS.filter((l) => labOptions('all').some((o) => o.value === l.id));
+  const each = labOptions('all').map((o) => LAB_BY_ID.get(o.value)).filter((l) => l !== undefined);
   return shell({
     path: '/feeds/',
     title: `Feeds · ${SITE_NAME}`,
-    description: 'RSS and Atom feeds for every lab and every filter.',
+    description: 'RSS and Atom feeds for every lab, every model family and every filter.',
     main: `<div class="lead"><div><h1>Feeds</h1><p class="lede">Copy an address into any feed reader.</p></div></div>
 <div class="body">
 <section class="group"><h2>Views</h2>
-<ul class="urls">${line('Frontier labs', '')}${line('All labs', '?scope=all')}${line('Open-weight model releases', '?scope=all&weights=open&type=model')}${line('Model releases from frontier labs', '?type=model')}</ul></section>
+<ul class="urls">${line('Frontier labs', '')}${line('All labs', '?scope=all')}${line('New models from frontier labs', '?type=model')}${line('New models with open weights, all labs', '?scope=all&weights=open')}${line('Prices and limits', '?type=pricing')}${line('Models being retired', '?stage=retired')}</ul></section>
 <section class="group"><h2>Any other view</h2>
-<p>Set the filters on the <a href="/">changelog</a>, then use the RSS or Atom link under them. The feed keeps those filters.</p></section>
+<p>Set the filters on the <a href="/">changelog</a>, then use the RSS or Atom link under them. The feed keeps those filters. To hear only when a Claude Opus model is being retired, for example, use <a href="/feed.xml?model=claude-opus&amp;stage=retired"><code>/feed.xml?model=claude-opus&amp;stage=retired</code></a>.</p></section>
 <section class="group"><h2>What a feed holds</h2>
 <p>The last ${FEED_DAYS} days, and never fewer than the ${FEED_MIN} newest announcements when that many exist. Sources are checked every 15 minutes.</p></section>
-<section class="group"><h2>One lab</h2>
+${families.length > 0 ? `<section class="group"><h2>One model family</h2>
+<ul class="urls">${families.slice().sort((a, b) => a.label.localeCompare(b.label)).map((m) => line(esc(m.label), `?model=${m.value}`)).join('')}</ul></section>
+` : ''}<section class="group"><h2>One lab</h2>
 <ul class="urls">${each.map((l) => line(esc(l.name), `?${l.frontier ? '' : 'scope=all&'}lab=${l.id}`)).join('')}</ul></section>
 </div>`,
   });

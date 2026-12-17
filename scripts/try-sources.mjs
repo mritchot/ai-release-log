@@ -9,7 +9,7 @@ const args = process.argv.slice(2);
 const all = args.includes('--all');
 const ids = args.filter((a) => !a.startsWith('--'));
 const now = Math.floor(Date.now() / 1000);
-const ua = { 'user-agent': 'ai-labs-changelog/0.1 (feed collector)' };
+const ua = { 'user-agent': 'feed-collector/0.1' };
 let failed = 0;
 
 for (const s of SOURCES.filter((x) => ids.length === 0 || ids.some((i) => x.id.includes(i)))) {
