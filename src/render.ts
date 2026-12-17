@@ -561,10 +561,9 @@ ${mail('lab or source', 'Email a suggestion')}</section>
 <p>Write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
 <ul class="links"><li><a href="https://ritchot.me/" ${ext}>ritchot.me</a></li><li><a href="https://github.com/mritchot" ${ext}>GitHub</a></li><li><a href="https://www.linkedin.com/in/mritchot" ${ext}>LinkedIn</a></li><li><a href="https://x.com/MichaelRitchot" ${ext}>X</a></li></ul></section>
 <section class="group"><h2>About this site</h2>
-<p>I built this site after Anthropic released its <a href="https://claude.com/changelog" ${ext}>changelog for Claude</a>. That page made one lab’s news easy to follow, and I wanted the same for all of them: one place, easy to read, that collects announcements from the labs’ own sites as they publish them.</p>
-<p>The site is independent and has no connection to the labs it lists. No lab can pay for a listing, a label or a place in the default view. Titles and summaries come from each lab’s own page, which every entry links to. For model weights on a lab’s Hugging Face page, this site writes the title and summary from the model’s listing.</p>
-<p>The site reads each lab’s pages every 15 minutes as <code>${esc(USER_AGENT)}</code>. A lab that wants its pages read less often, or not at all, can write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
-<p>It has no accounts, cookies or ads. It counts visits without storing anything in your browser: a visit is kept as the page, the country, the browser and the site that sent you, with a code that changes every day, so no one can follow a visitor from one day to the next.</p></section>
+<p>I built this site after Anthropic released its <a href="https://claude.com/changelog" ${ext}>changelog for Claude</a>. If you have tried to keep up with releases, you may have noticed how hard it is to keep up with the rapid pace of releases. I found this format easier to digest so I expanded it to all the AI labs I could collate. One place and easy to read!</p>
+<p>The site is independent and I have no connection to any of the AI labs. Titles and summaries come from each lab’s own page. For model weights on a lab’s Hugging Face page, this site writes the title and summary from the model’s listing.</p>
+<p>The site reads each lab’s pages every 15 minutes as <code>${esc(USER_AGENT)}</code>. A lab that wants its pages read less often, or not at all, can write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p></section>
 </div>`,
   });
 }
