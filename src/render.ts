@@ -27,7 +27,7 @@ import { FAMILIES, type Family } from './families.ts';
 import { FEED_DAYS, FEED_MAX, FEED_MIN } from './feeds.ts';
 import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
-import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME } from './site.ts';
+import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, USER_AGENT } from './site.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
 
@@ -394,7 +394,7 @@ export function renderLabs(states: Map<string, SourceState>, counts: Map<string,
     title: `Labs · ${SITE_NAME}`,
     description: 'The AI labs this site knows, their openness, and the sources it reads.',
     main: `<div class="lead">
-<div><h1>Labs</h1><p class="lede">The labs this site tracks, and a few it lists without a source yet.</p></div>
+<div><h1>Labs</h1></div>
 <ul class="jump">${groups.map((g) => `<li><a href="#${g.id}">${g.title}<span class="n">${g.labs.length}</span></a></li>`).join('')}</ul>
 </div>
 <div class="body">
@@ -563,6 +563,7 @@ ${mail('lab or source', 'Email a suggestion')}</section>
 <section class="group"><h2>About this site</h2>
 <p>I built this site after Anthropic released its <a href="https://claude.com/changelog" ${ext}>changelog for Claude</a>. That page made one lab’s news easy to follow, and I wanted the same for all of them: one place, easy to read, that collects announcements from the labs’ own sites as they publish them.</p>
 <p>The site is independent and has no connection to the labs it lists. No lab can pay for a listing, a label or a place in the default view. Titles and summaries come from each lab’s own page, which every entry links to. For model weights on a lab’s Hugging Face page, this site writes the title and summary from the model’s listing.</p>
+<p>The site reads each lab’s pages every 15 minutes as <code>${esc(USER_AGENT)}</code> and follows each site’s robots.txt. A lab that wants its pages read less often, or not at all, can write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
 <p>It has no accounts, cookies or ads. It counts visits without storing anything in your browser: a visit is kept as the page, the country, the browser and the site that sent you, with a code that changes every day, so no one can follow a visitor from one day to the next.</p></section>
 </div>`,
   });
