@@ -246,8 +246,11 @@ const subject = (title: string): string =>
       .replace(/\bGemini (?=Nano Banana)/i, '')
       .split(/[:：,–—]|\s(?:is|are|for|with|in|brings|lets|generally|now|available)\s/i)[0] ?? '',
   )
-    .replace(/ (?:release|ga)$/, '')
-    .replace(STAMP, '');
+    .replace(/^the /, '')
+    .replace(/ (?:release|ga|(?:model )?family)$/, '')
+    .replace(STAMP, '')
+    // "GPT-6 Sol and GPT-6 Luna" is "GPT-6 Sol and Luna"
+    .replace(/^([a-z]+(?: \d+)+ )(.*? and )\1/, '$1$2');
 
 /** A model's name without its trailing version, when the other name has none. */
 const unversioned = (name: string, other: string): string => (/\d/.test(other) ? name : name.replace(/(?: \d+)+$/, ''));
@@ -262,7 +265,7 @@ const sameTitle = (a: Entry, b: Entry): boolean => {
 };
 
 /** A post, then a line in release notes, then one in a developer changelog. */
-const NOTES = new Set(['anthropic-changelog', 'openai-chatgpt', 'google-app', 'google-gemma', 'spacexsi-app', 'minimax-models', 'alibaba-models', 'zai-api']);
+const NOTES = new Set(['anthropic-changelog', 'anthropic-changelog-feed', 'openai-release-notes', 'google-app', 'google-gemma', 'spacexsi-app', 'minimax-models', 'alibaba-models', 'zai-api']);
 const RANK = new Map(SOURCES.map((s) => [s.id, s.type === 'api' ? 2 : NOTES.has(s.id) ? 1 : 0]));
 /** "Introducing X" and "X" name the release; "X in Codex" is about a part. */
 const plainName = (title: string): boolean => key(title.split(/[:：]/)[0]?.replace(OPENING, '') ?? '') === subject(title);

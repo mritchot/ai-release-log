@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accept, canonical, reworded, toEntry } from '../src/collect.ts';
-import { datedBlocks, deepseekUpdates, firstSentence, googleChangelog, grokNotes, mintlifyUpdates, openaiChangelog, openaiHelp } from '../src/sources.ts';
+import { datedBlocks, deepseekUpdates, firstSentence, googleChangelog, grokNotes, mintlifyUpdates, SOURCES } from '../src/sources.ts';
 
 const NOW = Date.UTC(2026, 11, 17) / 1000;
 const source = { id: 's', lab: 'openai', name: '', url: 'https://openai.com/x', parse: () => [], type: 'product', hosts: ['openai.com'] };
@@ -34,19 +34,15 @@ test('an upload that appears after the first collection is dated when seen', () 
   assert.equal(toEntry(raw({ published: NOW - 5 * 86400 }), hub, NOW, NOW - 7 * 86400).published, NOW - 5 * 86400);
 });
 
-test('OpenAI API changelog: the first sentence is the title', () => {
-  const [a, b] = openaiChangelog('## December, 2026\n\n### Dec 15\n\nFeature · v1/models\n\nThe API shut down. You can [move](https://x.test).\n\n### Dec 11\n\nFeature · Model: gpt-6.3\n\nGPT-6.3 Astra is out.\n', { url: 'https://developers.openai.com/api/docs/changelog.md' });
-  assert.equal(a.title, 'The API shut down');
-  assert.equal(a.summary, 'You can move.');
-  assert.equal(b.title, 'GPT-6.3 Astra is out');
-  assert.ok(a.url.startsWith('https://developers.openai.com/api/docs/changelog#:~:text=The%20API'));
-  assert.notEqual(a.key, b.key);
+test('OpenAI release notes: the weekly lists of app fixes are left out', () => {
+  const notes = SOURCES.find((s) => s.id === 'openai-release-notes');
+  const note = (title, id) => raw({ url: `https://openai.com/products/release-notes#${id}`, title });
+  const kept = accept([note('Codex app updates: terminal fixes', 'a'), note('ChatGPT for iOS updates: task links', 'b'), note('Chat and Work are now in one place', 'c'), note('Assistants API sunset', 'd')], notes, NOW);
+  assert.deepEqual(kept.map((i) => i.title), ['Chat and Work are now in one place', 'Assistants API sunset']);
   assert.equal(firstSentence('Use GPT-6.1 in v1. Then stop.'), 'Use GPT-6.1 in v1');
 });
 
-test('help center and Markdown changelogs', () => {
-  const help = openaiHelp('<h1 class="heading-2xl">Notes</h1><h1>December 15, 2026</h1><h2>One</h2><p>Text.</p><h2>Two</h2><p>More.</p><h1>December 1, 2026</h1><h2>Three</h2></article>', { url: 'https://help.openai.com/n' });
-  assert.deepEqual(help.map((i) => i.title), ['One', 'Two', 'Three']);
+test('Markdown changelogs', () => {
   const g = googleChangelog('## December 16, 2026 {#12-16}\n\n* **Gemini Live 1**: Released.\n* Plain item. Rest.\n', { url: 'https://aistudio.google.com/docs/changelog.md' });
   assert.deepEqual(g.map((i) => [i.title, i.url]), [['Gemini Live 1', 'https://aistudio.google.com/docs/changelog#12-16'], ['Plain item', 'https://aistudio.google.com/docs/changelog#12-16']]);
   const d = deepseekUpdates('## Date: 2026-12-14\n### DeepSeek-V5 Release\nFast.\n\nMore.\n### New API\nText.\n');

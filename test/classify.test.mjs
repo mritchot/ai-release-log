@@ -47,8 +47,8 @@ test('labels that the first review found wrong', () => {
   const cases = [
     ['openai-news', 'Introducing GPT-6.3 Astra', '', 'model - closed'],
     ['openai-news', 'Introducing GPT-6.1 Sol', 'Our new model. It supports Multi-agent in beta.', 'model - closed'],
-    ['openai-chatgpt', 'Composer predictions for ChatGPT Pro', 'Composer predictions are now out of beta.', 'product ga -'],
-    ['openai-chatgpt', 'Connect your lab results and find healthcare appointments in ChatGPT', '', 'product - -'],
+    ['openai-release-notes', 'Composer predictions for ChatGPT Pro', 'Composer predictions are now out of beta.', 'product ga -'],
+    ['openai-release-notes', 'Connect your lab results and find healthcare appointments in ChatGPT', '', 'product - -'],
     ['anthropic-news', 'Anthropic launches roadshow for proposed initial public offering', '', 'company - -'],
     ['anthropic-changelog', 'Claude Mythos 5 is now available in Claude Security', '', 'product ga closed'],
     ['alibaba-qwen', 'Qwen-Image-3.0: Rich Content, Authentic Details, Deep Knowledge', '', 'model - closed'],
@@ -56,4 +56,13 @@ test('labels that the first review found wrong', () => {
     ['alibaba-qwen', 'Qwen3.8-Max: A New Bar for Coding and Cowork', '', 'model - open'],
   ];
   for (const [source, title, summary, expected] of cases) assert.equal(of(source, title, summary), expected, title);
+});
+
+test('OpenAI release notes: the category tells the API from the apps', () => {
+  assert.equal(of('openai-release-notes', 'API key creation governance controls', '', ['api_platform']), 'api - -');
+  assert.equal(of('openai-release-notes', 'GPT-6.2 Astra and Sol in ChatGPT Work and Codex', '', ['codex']), 'model - closed');
+  assert.equal(of('openai-release-notes', 'Video understanding for GPT-6.3 Astra', '', ['chatgpt']), 'product - closed');
+  assert.equal(of('openai-release-notes', 'Assistants API sunset', '', ['api_platform']), 'api retired -');
+  assert.equal(of('openai-release-notes', 'Skydive in the ChatGPT desktop app for Mac', '', ['chatgpt']), 'product - -');
+  assert.equal(of('nvidia-blog', 'NVIDIA Nemotron 3.5 Decision Brings Fast, Accurate Decisions to AI Agents', '', ['news']), 'model - open');
 });

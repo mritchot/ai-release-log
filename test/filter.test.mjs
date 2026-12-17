@@ -56,7 +56,7 @@ test('filters: any value within a group, every group, all search words', () => {
 
 test('one announcement from two sources is shown once', () => {
   const r = resolve([
-    entry({ id: 'api', source: 'openai-api', type: 'model', title: 'Released GPT-7 Astra, our best model', summary: 'A long line of text here', published: NOW - 100, stage: 'ga', weights: 'closed' }),
+    entry({ id: 'api', source: 'google-api', type: 'model', title: 'Released GPT-7 Astra, our best model', summary: 'A long line of text here', published: NOW - 100, stage: 'ga', weights: 'closed' }),
     entry({ id: 'post', type: 'model', title: 'Introducing GPT-7 Astra', summary: 'Short', published: NOW - 200 }),
     entry({ id: 'other', type: 'model', title: 'Introducing GPT-7 Sol', published: NOW - 300 }),
     entry({ id: 'late', type: 'model', title: 'GPT-7 Astra', published: NOW - 10 * 86400 }),
@@ -95,7 +95,7 @@ test('feeds and pages escape what a source sends', () => {
 });
 
 test('a merged announcement keeps the feed id it was first sent with', () => {
-  const line = entry({ id: 'line', source: 'openai-api', type: 'model', title: 'Released GPT-8 Sol, a new model', published: NOW - 900, seen: NOW - 800 });
+  const line = entry({ id: 'line', source: 'google-api', type: 'model', title: 'Released GPT-8 Sol, a new model', published: NOW - 900, seen: NOW - 800 });
   const post = entry({ id: 'post', type: 'model', title: 'Introducing GPT-8 Sol', published: NOW - 600, seen: NOW - 100 });
   const guid = (list) => /<guid[^>]*>([^<]*)/.exec(rss({ entries: resolve(list), filters: filters(), origin: 'https://x.test', checked: NOW }))[1];
   assert.equal(guid([line]), 'line');
@@ -154,7 +154,7 @@ test('the last page says what is left instead of offering more', () => {
 
 test('the post stays, not the release note about one part of it', () => {
   const post = entry({ id: 'post', type: 'model', title: 'Introducing GPT-8.2 Astra and Sol', summary: 'Short.', published: NOW });
-  const note = entry({ id: 'note', source: 'openai-chatgpt', type: 'model', title: 'GPT-8.2 Astra and Sol in ChatGPT Work and Codex', summary: 'A much longer text about where to find it.', published: NOW - 60 });
+  const note = entry({ id: 'note', source: 'openai-release-notes', type: 'model', title: 'GPT-8.2 Astra and Sol in ChatGPT Work and Codex', summary: 'A much longer text about where to find it.', published: NOW - 60 });
   assert.deepEqual(resolve([post, note]).map((e) => e.id), ['post']);
   const google = { lab: 'google', type: 'model', published: NOW - 7 * 86400 };
   assert.equal(resolve([entry({ ...google, source: 'google-models', title: 'Introducing Gemini 8 Live', published: NOW }), entry({ ...google, source: 'google-api', title: 'Gemini 8 Live (gemini-8-live)' })]).length, 1);
@@ -166,4 +166,16 @@ test('an upload with a date in its name matches the update that gives the same d
   const at = (id, title, published, over = {}) => entry({ id, lab: 'deepseek', source: 'deepseek-updates', type: 'model', weights: 'open', title, published, ...over });
   const upload = at('u', 'DeepSeek V9 Flash 1214 weights on Hugging Face', NOW - 2 * 86400, { source: 'deepseek-hub-deepseek-ai' });
   assert.deepEqual(resolve([at('p', 'DeepSeek-V9-Flash-1214 Update', NOW), upload]).map((e) => e.id), ['p']);
+});
+
+test('a release note and a post about the same models are one announcement', () => {
+  const pair = (post, note) =>
+    resolve([
+      entry({ id: 'post', lab: 'openai', source: 'openai-news', type: 'model', title: post, published: NOW - 100 }),
+      entry({ id: 'note', lab: 'openai', source: 'openai-release-notes', type: 'model', title: note, published: NOW - 200 }),
+    ]).map((e) => e.id);
+  assert.deepEqual(pair('Introducing GPT-9 Sol and Luna', 'GPT-9 Sol and GPT-9 Luna'), ['post']);
+  assert.deepEqual(pair('GPT-9.6: Frontier intelligence', 'Introducing the GPT-9.6 model family'), ['post']);
+  assert.deepEqual(pair('Introducing GPT-9.3 Astra', 'GPT-9.3 Astra in ChatGPT, Codex, and the API'), ['post']);
+  assert.deepEqual(pair('Introducing GPT-9 Sol', 'GPT-9 Luna in the API'), ['post', 'note']);
 });

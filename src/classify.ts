@@ -40,7 +40,7 @@ const COMPANY = /\b(?:partner(?:s|ship|ing)?|acqui\w+|fund(?:ing|raise)|series [
 const TAG_TYPE: Record<string, EntryType> = {
   'claude platform': 'api', research: 'research', engineering: 'research', publication: 'research', science: 'research', 'economic research': 'research', interpretability: 'research',
   alignment: 'safety', safety: 'safety', security: 'safety', policy: 'safety', 'societal impacts': 'safety', 'frontier red team': 'safety', 'safety and alignment': 'safety',
-  company: 'company', announcements: 'company', product: 'product', 'product releases': 'product', api: 'api',
+  company: 'company', announcements: 'company', product: 'product', 'product releases': 'product', api: 'api', api_platform: 'api',
 };
 
 /** Whether a text is a model's name and at most two more words. */
@@ -66,6 +66,8 @@ function typeOf(item: RawItem, source: Source): EntryType {
     if (two && [two[1], two[2]].every((half) => bare(half ?? ''))) return 'model';
     // "Muse Ember 1.1", "GPT-6.3 Astra: ...", "Introducing Claude Opus 5"
     if (extra <= 2 || /^(?: [\w.-]+){0,2}[:：]/.test(after) && before.trim() === '') return 'model';
+    // "GPT-6.2 Astra and Sol in ChatGPT Work and Codex"
+    if (before.trim() === '' && /^(?: [A-Z][\w.]*)?(?: and [A-Z][\w.]*)? in (?:ChatGPT|Codex|the API)\b/.test(after)) return 'model';
     if (before.trim() === '' && /^(?: [\w.-]+)?,? (?:brings|lets|arrives|accelerates|says hello|is (?:here|now|out|available))\b/i.test(after)) return 'model';
     if (RELEASE.test(`${before} ${after.slice(0, 60)}`) && !/\b(?:with|using|how|why|in|for|behind)\b/i.test(before)) return 'model';
     // "Advancing cyber defense with Gemini Titanium", "Gemini Titanium is our ... model"
@@ -74,7 +76,7 @@ function typeOf(item: RawItem, source: Source): EntryType {
     if (source.type !== 'api' && /\d/.test(name[0]) && !/\b(?:behind|how|why)\b/i.test(before) && /\b(?:introduc|announc|releas|launch|unveil)\w*\b.{0,60}$/i.test(item.summary.slice(0, Math.max(0, item.summary.indexOf(name[0]))).slice(0, 120))) return 'model';
   }
   if (source.type === 'model') return retired ? 'api' : 'model';
-  if (SAFETY.test(t) && source.type !== 'api') return 'safety';
+  if (SAFETY.test(t) && source.type !== 'api' && !item.tags.includes('api_platform')) return 'safety';
   for (const tag of item.tags) {
     const mapped = TAG_TYPE[tag];
     if (mapped && mapped !== 'company') return mapped;

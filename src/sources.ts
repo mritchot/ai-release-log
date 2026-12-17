@@ -73,20 +73,6 @@ function anthropicArticles(body: string): RawItem[] {
 const OPENAI_SKIP_PATH = /openai\.com\/(?:business|academy|ads|form|policies|stories|webinars?)\b/;
 const OPENAI_SKIP_TAG = new Set(['startup', 'story', 'webinar', 'webinars', 'guides', 'ai adoption', 'openai academy', 'openai on openai', 'customer story', 'customer stories']);
 
-export function openaiChangelog(body: string, source: Pick<Source, 'url'>): RawItem[] {
-  const page = source.url.replace(/\.md$/, '');
-  const out: (RawItem | null)[] = [];
-  for (const year of body.matchAll(/^## \w+, (\d{4})$([\s\S]*?)(?=^## |(?![\s\S]))/gm)) {
-    for (const m of (year[2] ?? '').matchAll(/^### (\w+ \d{1,2})\n+(.*)\n+([\s\S]*?)(?=^### |(?![\s\S]))/gm)) {
-      const tags = (m[2] ?? '').split('·').map((t) => t.trim().toLowerCase()).filter(Boolean);
-      const text = plainMarkdown(m[3] ?? '');
-      const { title, summary } = titled(text);
-      out.push(item({ url: textAt(page, title), title, date: `${m[1]}, ${year[1]}`, summary, tags, key: `${m[1]} ${year[1]} ${slug(title)}` }, page));
-    }
-  }
-  return present(out);
-}
-
 /** A link that opens the page at the first words of an entry, for pages whose
  *  entries have no anchor. A browser without text fragments opens the page. */
 const textAt = (page: string, text: string): string => {
@@ -95,20 +81,6 @@ const textAt = (page: string, text: string): string => {
 };
 
 const slug = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60);
-
-export function openaiHelp(body: string, source: Pick<Source, 'url'>): RawItem[] {
-  const start = body.indexOf('<h1 class="heading-2xl');
-  const article = body.slice(Math.max(0, start), body.indexOf('</article>', Math.max(0, start)));
-  const out: (RawItem | null)[] = [];
-  for (const day of article.matchAll(/<h1>((?:(?!<\/h1>)[\s\S])*)<\/h1>([\s\S]*?)(?=<h1>|(?![\s\S]))/g)) {
-    const date = plain(day[1] ?? '');
-    for (const m of (day[2] ?? '').matchAll(/<h2>([\s\S]*?)<\/h2>([\s\S]*?)(?=<h2>|(?![\s\S]))/g)) {
-      const title = plain(m[1] ?? '');
-      out.push(item({ url: textAt(source.url, title), title, date, summary: m[2], key: slug(`${date} ${title}`) }, source.url));
-    }
-  }
-  return present(out);
-}
 
 function openaiAlignment(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
@@ -406,14 +378,21 @@ export const SOURCES: readonly Source[] = [
   { id: 'anthropic-news', lab: 'anthropic', name: 'News', url: 'https://www.anthropic.com/news', parse: anthropicArticles, type: 'company', hosts: ['anthropic.com', 'claude.com'] },
   { id: 'anthropic-research', lab: 'anthropic', name: 'Research', url: 'https://www.anthropic.com/research', parse: anthropicArticles, type: 'research', hosts: ['anthropic.com'] },
   { id: 'anthropic-changelog', lab: 'anthropic', name: 'Claude changelog', url: 'https://claude.com/changelog', parse: claudeChangelog, type: 'product', hosts: ['claude.com'] },
+  // the feed runs a day behind the page and has no summaries or stages; it
+  // keeps the titles coming if the page changes its markup
+  { id: 'anthropic-changelog-feed', lab: 'anthropic', name: 'Claude changelog feed', url: 'https://claude.com/changelog/rss.xml', page: 'https://claude.com/changelog', parse: parseFeed, type: 'product', hosts: ['claude.com'] },
+  { id: 'anthropic-circuits', lab: 'anthropic', name: 'Transformer Circuits', url: 'https://transformer-circuits.pub/feed.xml', page: 'https://transformer-circuits.pub/', parse: parseFeed, type: 'research', hosts: ['transformer-circuits.pub'] },
   // OpenAI
   {
     id: 'openai-news', lab: 'openai', name: 'News', url: 'https://openai.com/news/rss.xml', page: 'https://openai.com/news/', parse: parseFeed, type: 'company', hosts: ['openai.com'],
     keep: (i) => !OPENAI_SKIP_PATH.test(i.url) && !i.tags.some((t) => OPENAI_SKIP_TAG.has(t)) && (i.tags.length > 0 || OPENAI_UNTAGGED.test(i.title)),
   },
   { id: 'openai-alignment', lab: 'openai', name: 'Safety and alignment', url: 'https://openai.com/safety-alignment/', parse: openaiAlignment, type: 'safety', hosts: ['openai.com'] },
-  { id: 'openai-api', lab: 'openai', name: 'API changelog', url: 'https://developers.openai.com/api/docs/changelog.md', page: 'https://developers.openai.com/api/docs/changelog', parse: openaiChangelog, type: 'api', hosts: ['openai.com'] },
-  { id: 'openai-chatgpt', lab: 'openai', name: 'ChatGPT release notes', url: 'https://help.openai.com/en/articles/6825453-chatgpt-release-notes', parse: openaiHelp, type: 'product', hosts: ['openai.com'] },
+  {
+    id: 'openai-release-notes', lab: 'openai', name: 'Release notes for ChatGPT, Codex and the API', url: 'https://openai.com/products/release-notes/rss.xml', page: 'https://openai.com/products/release-notes', parse: parseFeed, type: 'product', hosts: ['openai.com'],
+    // weekly lists of small app fixes
+    keep: (i) => !/^(?:Codex app|ChatGPT for \w+) updates?\b/i.test(i.title),
+  },
   hub('openai', 'openai'),
   // Google
   { id: 'google-deepmind', lab: 'google', name: 'Google DeepMind blog', url: 'https://deepmind.google/blog/rss.xml', page: 'https://deepmind.google/blog/', parse: parseFeed, type: 'research', hosts: ['deepmind.google', 'blog.google'], describe: true, pageDate: true },
@@ -496,6 +475,10 @@ export const SOURCES: readonly Source[] = [
   hub('xiaomi', 'XiaomiMiMo'),
   hub('thinking-machines', 'thinkingmachines'),
   hub('reflection', 'reflection'),
+  {
+    id: 'nvidia-blog', lab: 'nvidia', name: 'Developer blog, model launches', url: 'https://developer.nvidia.com/blog/feed/', page: 'https://developer.nvidia.com/blog/', parse: parseFeed, type: 'model', hosts: ['developer.nvidia.com'],
+    keep: (i) => i.tags.includes('news') && /^(?:introducing |new )?(?:nvidia )?(?:nemotron|cosmos|gr00t|alpamayo|parakeet)\b/i.test(i.title),
+  },
   hub('nvidia', 'nvidia', { keep: (i) => /nemotron/i.test(i.title) }),
   { id: 'microsoft-research', lab: 'microsoft', name: 'Microsoft Research blog', url: 'https://www.microsoft.com/en-us/research/feed/', page: 'https://www.microsoft.com/en-us/research/blog/', parse: parseFeed, type: 'research', hosts: ['microsoft.com'] },
 ];
