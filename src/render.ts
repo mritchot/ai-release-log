@@ -145,7 +145,7 @@ function row(e: Entry, scope: Filters['scope']): string {
     ...e.models.slice(0, MAX_MODEL_TAGS).map((m) => tag('model', m, esc(topicName('model', m)))),
   ].join('');
   return `<li class="post" id="e-${esc(e.id)}"><article>
-<p class="kicker caption"><a href="${only(scope, 'lab', e.lab)}">${esc(lab?.name ?? e.lab)}</a><time datetime="${isoDay(e.published)}">${shortDay(e.published)}</time></p>
+<p class="kicker caption"><a href="${only(scope, 'lab', e.lab)}">${esc(lab?.name ?? e.lab)}</a><time datetime="${e.hasTime ? new Date(e.published * 1000).toISOString() : isoDay(e.published)}"><span class="on-day">${shortDay(e.published)}</span>${e.hasTime ? `<span>${clock(e.published)}</span>` : ''}</time></p>
 <h3 class="title"><a href="${esc(e.url)}" ${ext}${lang(e.title)}>${esc(e.title)}</a></h3>
 ${e.summary ? `<p class="summary"${lang(e.summary)}>${esc(e.summary)}</p>\n` : ''}<ul class="tags" aria-label="Filter by">${tags}</ul>
 </article></li>`;
