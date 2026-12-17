@@ -239,10 +239,10 @@
     if (copy && navigator.clipboard) {
       navigator.clipboard.writeText(new URL(copy.dataset.href, location.href).href).then(function () {
         copy.textContent = 'Copied';
-        copy.setAttribute('aria-label', 'RSS link copied');
+        copy.setAttribute('aria-label', copy.dataset.name + ' link copied');
         setTimeout(function () {
           copy.textContent = 'Copy link';
-          copy.setAttribute('aria-label', 'Copy RSS link');
+          copy.setAttribute('aria-label', 'Copy ' + copy.dataset.name + ' link');
         }, 2000);
       }, function () {});
     }

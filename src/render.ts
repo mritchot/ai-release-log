@@ -80,7 +80,7 @@ ${noindex ? '<meta name="robots" content="noindex">\n' : ''}<link rel="alternate
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-head">
   <div class="frame">
-    <a class="home" href="/">${SITE_NAME}</a>
+    <a class="home" href="/"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path class="logo-fill" d="M3 3h16v16H3z"/><path class="logo-line" d="M14.5 22.5v5h13v-13h-5"/></svg>${SITE_NAME}</a>
     <nav aria-label="Site"><ul class="sections">
 ${NAV.map((n) => `      <li><a href="${n.href}"${n.href === path ? ' aria-current="page"' : ''}>${n.label}</a></li>`).join('\n')}
     </ul></nav>
@@ -96,10 +96,12 @@ ${main}
     <ul>
       <li><a href="/feed.xml">RSS</a></li>
       <li><a href="/atom.xml">Atom</a></li>
-      <li><a href="https://ritchot.me/" ${ext}>Made by Michael Ritchot</a></li>
+      <li><a href="/feeds/">Feeds</a></li>
     </ul>
-    <p>Independent. Not affiliated with any lab.</p>
+    <div class="foot-end">
+    <a href="https://ritchot.me/" ${ext}>Made by Michael Ritchot</a>
     <button class="theme-toggle" type="button" aria-label="Theme: Auto. Activate for Light.">Theme <span class="theme-state">Auto</span></button>
+    </div>
   </div>
 </footer>
 </body>
@@ -169,8 +171,6 @@ interface Group {
   label: string;
   options: readonly Option[];
   open: boolean;
-  /** Explains a filter whose reach is not plain from its name. */
-  hint?: string;
   /** Options shown before "Show all". */
   first?: number;
 }
@@ -208,7 +208,7 @@ function checks(g: Group, f: Filters, counts: Counts): string {
   const find = g.options.length >= FIND_FROM ? `<input class="find" type="search" data-find="${g.facet}" placeholder="Find a ${what}" aria-label="Find a ${what}" autocomplete="off"><p class="none-found caption" role="status"></p>` : '';
   return `<details class="facet" data-facet="${g.facet}"${g.open || chosen.length > 0 ? ' open' : ''}>
 <summary class="caption">${g.label}${chosen.length > 0 ? `<span class="n">${chosen.length}</span>` : ''}</summary>
-${g.hint ? `<p class="hint caption">${g.hint}</p>` : ''}${find}<ul>${[...missing, ...g.options.slice(0, split)].map(option).join('')}</ul>${more}
+${find}<ul>${[...missing, ...g.options.slice(0, split)].map(option).join('')}</ul>${more}
 </details>`;
 }
 
@@ -222,13 +222,13 @@ function filterForm(f: Filters, counts: Counts, topics: TopicOptions, matched: n
   const frontier = labOptions('frontier').length;
   const all = labOptions('all').length;
   const groups: Group[] = [
-    { facet: 'weights', label: 'Model weights', options: WEIGHTS, open: true, hint: 'Shown on new models. Choosing one hides the rest.' },
+    { facet: 'weights', label: 'Model weights', options: WEIGHTS, open: true },
     { facet: 'lab', label: 'Lab', options: labOptions(f.scope), open: false, first: frontier },
     { facet: 'model', label: 'Model', options: topics.model, open: false, first: 10 },
     { facet: 'product', label: 'Product', options: topics.product, open: false, first: 10 },
     { facet: 'type', label: 'Type', options: TYPES, open: false },
-    { facet: 'kind', label: 'Kind of model', options: KINDS, open: false, hint: 'Shown on new models. Choosing one hides the rest.' },
-    { facet: 'stage', label: 'Launch stage', options: STAGES, open: false, hint: 'Shown when the lab states it. Choosing one hides the rest.' },
+    { facet: 'kind', label: 'Kind of model', options: KINDS, open: false },
+    { facet: 'stage', label: 'Launch stage', options: STAGES, open: false },
     { facet: 'country', label: 'Country', options: countryOptions(f.scope), open: false },
   ];
   const active = FACETS.reduce((n, facet) => n + f[facet].length, f.days ? 1 : 0);
@@ -256,7 +256,12 @@ ${PERIODS.map((p) => radio('days', String(p.value), p.label, f.days === p.value)
 <button class="apply" type="submit">Apply filters</button>
 <button class="button done" type="button">Show ${fmt(matched)} ${matched === 1 ? 'announcement' : 'announcements'}</button>
 </div>
-<div class="follow"><p>Get this view by <a href="/feed.xml${q}">RSS</a> or <a href="/atom.xml${q}">Atom</a></p><button class="copy caption" type="button" aria-label="Copy RSS link" data-href="/feed.xml${q}">Copy link</button></div>
+<div class="follow"><p class="caption">Follow this view</p><ul>${(['RSS', 'Atom'] as const)
+    .map((n) => {
+      const href = `/${n === 'RSS' ? 'feed' : 'atom'}.xml${q}`;
+      return `<li><a href="${href}">${n}</a><button class="copy caption" type="button" aria-label="Copy ${n} link" data-name="${n}" data-href="${href}">Copy link</button></li>`;
+    })
+    .join('')}</ul></div>
 </form>`;
 }
 
@@ -391,7 +396,7 @@ export function renderLabs(states: Map<string, SourceState>, counts: Map<string,
     title: `Labs · ${SITE_NAME}`,
     description: 'The AI labs this site knows, their openness, and the sources it reads.',
     main: `<div class="lead">
-<div><h1>Labs</h1><p class="lede">${LABS.length} labs. The changelog follows ${labOptions('all').length} of them.</p></div>
+<div><h1>Labs</h1><p class="lede">Every lab currently tracked by this site.</p></div>
 <ul class="jump">${groups.map((g) => `<li><a href="#${g.id}">${g.title}<span class="n">${g.labs.length}</span></a></li>`).join('')}</ul>
 </div>
 <div class="body">
@@ -523,7 +528,7 @@ export function renderFeeds(entries: readonly Entry[]): string {
     path: '/feeds/',
     title: `Feeds · ${SITE_NAME}`,
     description: 'RSS and Atom feeds for every lab, every model family and every filter.',
-    main: `<div class="lead"><div><h1>Feeds</h1><p class="lede">Copy an address into any feed reader.</p></div></div>
+    main: `<div class="lead"><div><h1>Feeds</h1></div></div>
 <div class="body">
 <section class="group"><h2>Views</h2>
 <ul class="urls">${line('Frontier', '')}${line('All', '?scope=all')}${line('New models, frontier', '?type=model')}${line('New models with open weights, all', '?scope=all&weights=open')}${line('Prices and limits, frontier', '?type=pricing')}${line('Retired models and features, frontier', '?stage=retired')}</ul></section>
@@ -546,10 +551,10 @@ export function renderContact(): string {
     path: '/contact/',
     title: `Contact · ${SITE_NAME}`,
     description: 'Report a mistake, suggest a lab or a source, or write about anything else.',
-    main: `<div class="lead"><div><h1>Contact</h1><p class="lede">Every message goes to Michael Ritchot, who makes this site.</p></div></div>
+    main: `<div class="lead"><div><h1>Contact</h1></div></div>
 <div class="body">
 <section class="group"><h2>Report a mistake</h2>
-<p>Send the announcement’s link and what is wrong: the date, the type, the open or closed label, or a duplicate.</p>
+<p>Send the announcement’s link and details about what is wrong.</p>
 ${mail('correction', 'Email a correction')}</section>
 <section class="group"><h2>Suggest a lab or a source</h2>
 <p>Send the lab’s name and the address of its news page, changelog or feed. People who work at a lab can use this too. The <a href="/labs/">Labs page</a> lists the sources read now.</p>
@@ -558,6 +563,7 @@ ${mail('lab or source', 'Email a suggestion')}</section>
 <p>Write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
 <ul class="links"><li><a href="https://ritchot.me/" ${ext}>ritchot.me</a></li><li><a href="https://github.com/mritchot" ${ext}>GitHub</a></li><li><a href="https://www.linkedin.com/in/mritchot" ${ext}>LinkedIn</a></li><li><a href="https://x.com/MichaelRitchot" ${ext}>X</a></li></ul></section>
 <section class="group"><h2>About this site</h2>
+<p>I built this site after Anthropic released its <a href="https://claude.com/changelog" ${ext}>changelog for Claude</a>. That page made one lab’s news easy to follow, and I wanted the same for all of them: one place, easy to read, that collects announcements from the labs’ own sites as they publish them.</p>
 <p>The site is independent and has no connection to the labs it lists. No lab can pay for a listing, a label or a place in the default view. Titles and summaries come from each lab’s own page, which every entry links to. For model weights on a lab’s Hugging Face page, this site writes the title and summary from the model’s listing.</p>
 <p>It has no accounts, cookies or ads. It counts visits without storing anything in your browser: a visit is kept as the page, the country, the browser and the site that sent you, with a code that changes every day, so no one can follow a visitor from one day to the next.</p></section>
 </div>`,

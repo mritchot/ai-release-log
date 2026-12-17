@@ -150,6 +150,9 @@ button {
 }
 
 .home {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
   font-family: var(--font-display);
   font-size: 1.5rem;
   font-weight: 500;
@@ -217,6 +220,13 @@ button {
 
 .site-foot a {
   text-decoration: none;
+}
+
+.foot-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.5rem;
 }
 
 .theme-toggle {
@@ -534,10 +544,6 @@ main {
   overflow-wrap: anywhere;
 }
 
-.hint {
-  margin-block: -0.5rem 0.75rem;
-}
-
 /* the options past the first few */
 .rest summary {
   padding-block: 0 1rem;
@@ -578,12 +584,39 @@ main {
 
 .follow {
   flex: none;
+  padding-block-start: 1.25rem;
+  color: var(--ink-soft);
+}
+
+.follow ul {
+  margin-block-start: 0.5rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.follow li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding-block-start: 1.25rem;
-  color: var(--ink-soft);
+  padding-block: 0.4rem;
+  border-block-end: 1px solid var(--line);
+}
+
+/* the site's mark: a filled square and an open corner, as in the favicon */
+.logo {
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+.logo-fill {
+  fill: var(--ink);
+}
+
+.logo-line {
+  fill: none;
+  stroke: var(--ai);
+  stroke-width: 3;
 }
 
 .copy,
@@ -1425,4 +1458,9 @@ a.tag:hover {
 
 .facts .mark {
   margin-inline-end: 0.4em;
+}
+
+/* a long address breaks rather than widening a narrow screen */
+a[href^="mailto:"] {
+  overflow-wrap: anywhere;
 }
