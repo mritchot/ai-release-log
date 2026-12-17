@@ -80,6 +80,7 @@ const ALL: readonly Lab[] = [
   { id: 'ami-labs', name: 'AMI Labs (Advanced Machine Intelligence)', country: 'FR', homepage: 'https://amilabs.xyz', news: 'https://amilabs.xyz/updates', openness: 'open', focus: 'World models, led by Yann LeCun' },
   { id: 'physical-intelligence', name: 'Physical Intelligence', country: 'US', homepage: 'https://www.pi.website', news: 'https://www.pi.website/blog', openness: 'both', focus: 'Robot foundation models' },
   { id: 'luma-ai', name: 'Luma AI', country: 'US', homepage: 'https://lumalabs.ai', news: 'https://lumalabs.ai/news', openness: 'closed', focus: 'Ray video and Uni image models' },
+  { id: 'snowflake', name: 'Snowflake', country: 'US', homepage: 'https://www.snowflake.com/', news: 'https://www.snowflake.com/en/engineering-blog/', openness: 'open', focus: 'Arctic models for search, SQL and agents' },
   { id: 'stability-ai', name: 'Stability AI', country: 'GB', homepage: 'https://stability.ai', news: 'https://stability.ai/news-updates', openness: 'both', focus: 'Image, audio, video and 3D models' },
   { id: 'huawei', name: 'Huawei (openPangu)', country: 'CN', homepage: 'https://www.huawei.com', news: 'https://huggingface.co/openpangu', openness: 'open', focus: 'Pangu language models trained on Ascend' },
   { id: 'sensetime', name: 'SenseTime (SenseNova)', country: 'CN', homepage: 'https://www.sensetime.com/en/', news: 'https://www.sensetime.com/en/news', openness: 'both', focus: 'SenseNova multimodal language models' },

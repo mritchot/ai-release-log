@@ -96,6 +96,8 @@ const SARASHINA =
   /^(?:国産LLM ?)?Sarashina ?[\d.]+v?(?: [\w.-]+)* ?(?:[:：]|の(?:紹介|安全性))|^Sarashina Image\b|(?:公開(?:しました)?|リリース(?:しました)?)$|モデルの開発$/;
 
 export const FEEDS: readonly Source[] = [
+  // Snowflake's feed is mostly product marketing; its AI research posts name Arctic
+  { id: 'snowflake-blog', lab: 'snowflake', name: 'Arctic research posts', url: 'https://www.snowflake.com/feed/', page: 'https://www.snowflake.com/en/engineering-blog/', parse: parseFeed, type: 'research', hosts: ['snowflake.com'], keep: (i) => /\barctic\b|\bswiftkv\b|\bai research\b/i.test(`${i.title} ${i.summary}`) },
   // Frontier labs
   {
     id: 'anthropic-articles', lab: 'anthropic', name: 'Claude articles, launches', url: 'https://claude.com/resources/articles/rss.xml', page: 'https://claude.com/resources/articles', parse: parseFeed, type: 'product', hosts: ['claude.com'], describe: true,

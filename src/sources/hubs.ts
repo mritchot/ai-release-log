@@ -43,6 +43,7 @@ export const HUBS: readonly Source[] = [
   releases('arcee-ai', 'arcee-ai', { own: /^(?:trinity|afm|virtuoso|arcee)/, not: /\b(?:block|kda|truebase|ov)\b/ }),
   releases('baidu', 'baidu'),
   releases('baidu', 'PaddlePaddle', { own: /^(?:paddleocr|pp |ernie|hpd)/, not: / (?:tiny|small) /, name: 'PaddleOCR weights on Hugging Face' }),
+  releases('snowflake', 'Snowflake', { own: /arctic|swiftkv/, not: /\b(?:speculator|fp8)\b/ }),
   releases('cohere', 'CohereLabs', { not: /\bthinker\b/ }),
   releases('deep-cogito', 'deepcogito'),
   releases('ibm', 'ibm-granite', { own: /^granite/, not: /\b(?:mlx|gguf|llmon|nc|ensemble)\b/, long: true }),

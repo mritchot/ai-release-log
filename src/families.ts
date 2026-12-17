@@ -125,6 +125,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['lidstral', 'LIDstral', 'audio', /\blidstral\b/i],
     ['devstral', 'Codestral and Devstral', 'text', /\b(?:code|dev)stral\b/i],
   ],
+  snowflake: [['arctic', 'Arctic', 'text', /\barctic\b|\bswiftkv\b/i]],
   cohere: [
     ['embed', 'Cohere Embed', 'other', /\bembed \d/i],
     ['rerank', 'Cohere Rerank', 'other', /\brerank \d/i],
