@@ -26,7 +26,7 @@ import {
 import { FAMILIES, type Family } from './families.ts';
 import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
-import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, USER_AGENT } from './site.ts';
+import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN, USER_AGENT } from './site.ts';
 import type { Stats } from './stats.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
@@ -55,11 +55,14 @@ interface Shell {
   feedQuery?: string;
   main: string;
   noindex?: boolean;
+  /** Path of the page search engines should index; left out on pages that
+   *  are not indexed. */
+  canonical?: string;
   /** Origin for the site's own links, on a page served from another host. */
   site?: string;
 }
 
-function shell({ path, title, description, feedQuery = '', main, noindex, site = '' }: Shell): string {
+function shell({ path, title, description, feedQuery = '', main, noindex, canonical, site = '' }: Shell): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -69,7 +72,7 @@ function shell({ path, title, description, feedQuery = '', main, noindex, site =
 <script src="/theme.js"></script>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="description" content="${esc(description)}">
-${noindex ? '<meta name="robots" content="noindex">\n' : ''}<link rel="alternate" type="application/rss+xml" title="${SITE_NAME} (RSS)" href="${site}/feed.xml${esc(feedQuery)}">
+${noindex ? '<meta name="robots" content="noindex">\n' : canonical ? `<link rel="canonical" href="${SITE_ORIGIN}${esc(canonical)}">\n` : ''}<link rel="alternate" type="application/rss+xml" title="${SITE_NAME} (RSS)" href="${site}/feed.xml${esc(feedQuery)}">
 <link rel="alternate" type="application/atom+xml" title="${SITE_NAME} (Atom)" href="${site}/atom.xml${esc(feedQuery)}">
 <link rel="preload" href="/fonts/newsreader-latin-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/hanken-grotesk-latin-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -323,6 +326,7 @@ export function renderChangelog({ filters: f, matches, counts, topics, show, che
   const active = chips(f);
   return shell({
     path: '/',
+    canonical: '/',
     title: isDefault ? SITE_NAME : `${describe(f)} · ${SITE_NAME}`,
     description: SITE_DESCRIPTION,
     feedQuery: toQuery(f),
@@ -393,6 +397,7 @@ export function renderLabs(states: Map<string, SourceState>, counts: Map<string,
   ];
   return shell({
     path: '/labs/',
+    canonical: '/labs/',
     title: `Labs · ${SITE_NAME}`,
     description: 'The AI labs this site knows, their openness, and the sources it reads.',
     main: `<div class="lead">
@@ -426,14 +431,16 @@ interface TopicPage {
   links: [string, string, boolean][];
   /** Filters of the changelog view with the same announcements. */
   query: string;
+  canonical: string;
   side: string;
   entries: readonly Entry[];
 }
 
-function topicPage({ up, name, lede, facts, links, query, side, entries }: TopicPage): string {
+function topicPage({ up, name, lede, facts, links, query, canonical, side, entries }: TopicPage): string {
   const more = entries.length - TOPIC_SHOW;
   return shell({
     path: null,
+    canonical,
     title: `${name} · ${SITE_NAME}`,
     description: `Every announcement about ${name}, from its own sources.`,
     feedQuery: query,
@@ -487,6 +494,7 @@ export function renderLab(lab: Lab, entries: readonly Entry[]): string {
     ],
     links: [[esc(lab.homepage), 'Website', true], ...(lab.news ? ([[esc(lab.news), 'News page', true]] as [string, string, boolean][]) : []), ...feedLinks(query)],
     query,
+    canonical: `/labs/${lab.id}/`,
     side: models.length > 0 ? `<div><h2 class="caption side-head">Models</h2><ul class="jump">${models.map((f) => `<li><a href="/models/${esc(f.id)}/">${esc(f.name)}<span class="n">${fmt(count.get(f.id) ?? 0)}</span></a></li>`).join('')}</ul></div>` : '',
     entries: mine,
   });
@@ -514,6 +522,7 @@ export function renderModel(family: Family, entries: readonly Entry[]): string {
     ],
     links: feedLinks(query),
     query,
+    canonical: `/models/${id}/`,
     side: others.length > 0 ? `<div><h2 class="caption side-head">Other ${esc(lab?.name ?? '')} models</h2><ul class="jump">${others.map((f) => `<li><a href="/models/${esc(f.id)}/">${esc(f.name)}<span class="n">${fmt(siblings.get(f.id) ?? 0)}</span></a></li>`).join('')}</ul></div>` : '',
     entries: mine,
   });
@@ -526,6 +535,7 @@ export function renderFeeds(entries: readonly Entry[]): string {
   const each = labOptions('all').map((o) => LAB_BY_ID.get(o.value)).filter((l) => l !== undefined);
   return shell({
     path: '/feeds/',
+    canonical: '/feeds/',
     title: `Feeds · ${SITE_NAME}`,
     description: 'RSS and Atom feeds for every lab, every model family and every filter.',
     main: `<div class="lead"><div><h1>Feeds</h1></div></div>
@@ -547,6 +557,7 @@ export function renderContact(): string {
     `<a class="button" href="mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${SITE_NAME}: ${subject}`)}">${label}</a>`;
   return shell({
     path: '/contact/',
+    canonical: '/contact/',
     title: `Contact · ${SITE_NAME}`,
     description: 'Report a mistake, suggest a lab or a source, or write about anything else.',
     main: `<div class="lead"><div><h1>Contact</h1></div></div>

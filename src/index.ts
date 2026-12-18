@@ -12,6 +12,8 @@ import { applyFilters, countOptions, parseFilters, resolve, toQuery, topicOption
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound, renderStats } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
 import { send } from './email.ts';
+import { SITE_ORIGIN } from './site.ts';
+import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
 import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, record, referrerHost, sourceAlert, statsData, subscribersOf, type Visit, weeklyReport } from './stats.ts';
 import { hash } from './util.ts';
@@ -240,7 +242,9 @@ async function page(request: Request, env: Env): Promise<Response> {
     case '/feeds':
       return Response.redirect(`${url.origin}${url.pathname}/`, 301);
     case '/robots.txt':
-      return respond(request, 'User-agent: *\nAllow: /\n', 'text/plain', 3600);
+      return respond(request, `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`, 'text/plain', 3600);
+    case '/sitemap.xml':
+      return respond(request, sitemap((await load(env)).entries), 'application/xml', 3600);
     default:
       return respond(request, renderNotFound(), 'text/html', 60, 404);
   }
