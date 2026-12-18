@@ -1,7 +1,7 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, readerOf, record, sourceAlert, statsData, subscribersOf, weeklyReport } from '../src/stats.ts';
+import { isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, record, sourceAlert, statsData, subscribersOf, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -69,12 +69,13 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.equal(s.today, 1);
   assert.equal(s.week, 3);
   assert.equal(s.month, 4);
+  assert.equal(s.allTime, 4);
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
   assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }] });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
-  assert.match(mail.text, /Visitors: 3\. The seven days before: 0\./);
+  assert.match(mail.text, /Visitors: 3\. The seven days before: 0\. All time: 4\./);
   assert.match(mail.text, /Feed subscribers on 2026-12-16: 14 \(RSS 12, Atom 2\)\./);
   assert.match(mail.text, /- Feedly: 12/);
   assert.match(mail.text, /Every source is working\./);
@@ -98,4 +99,18 @@ test('the stats page stays closed unless Access is configured and its token chec
   assert.equal(await verifyAccess(request, {}), false);
   assert.equal(await verifyAccess(request, { ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' }), false);
   assert.equal(await verifyAccess(new Request('https://aireleaselog.com/stats/'), { DEV: '1' }), true);
+});
+
+test('all time keeps counting after old visits are deleted', async () => {
+  const env = database();
+  const page = (ts, ip) => record(env.DB, 'salt', { ts, kind: 'page', path: '/', referrer: null, browser: 'Firefox', country: null }, ip, 'UA');
+  const start = NOW - 500 * DAY;
+  // a visitor a day from 500 days ago, each day totalled by the daily run
+  for (let d = 0; d < 500; d += 1) {
+    await page(start + d * DAY + 3600, `10.0.0.${d % 200}`);
+    await prune(env.DB, start + (d + 1) * DAY + 3600);
+  }
+  await page(NOW - 60, '10.0.1.1');
+  assert.ok(env.rows('SELECT count(*) AS n FROM views')[0].n < 410, 'old visits are gone');
+  assert.equal((await statsData(env.DB, NOW)).allTime, 501);
 });

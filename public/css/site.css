@@ -1480,9 +1480,15 @@ a[href^="mailto:"],
 
 .figures {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: repeat(2, 1fr);
   gap: 1.5rem;
   margin-block-start: 1.5rem;
+}
+
+@media (min-width: 40rem) {
+  .figures {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 .figures dt {

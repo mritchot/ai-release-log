@@ -586,13 +586,11 @@ export function renderStats(s: Stats, now: number): string {
     main: `<div class="lead"><div><h1>Stats</h1><p class="lede">${esc(longDay(now))}, ${esc(clock(now))}</p></div></div>
 <div class="body">
 <section class="group"><h2>Visitors</h2>
-<dl class="figures">${figure('Today', s.today)}${figure('Last 7 days', s.week, `${fmt(s.lastWeek)} the week before`)}${figure('Last 30 days', s.month)}</dl>
-<svg class="days" viewBox="0 0 298 80" role="img" aria-label="Visitors on each of the last 30 days"><line class="base" x1="0" y1="80" x2="298" y2="80"/>${bars}</svg>
-<p>A visitor counts once a UTC day. Bots, cloud networks and crawler bursts are left out.</p></section>
+<dl class="figures">${figure('Today', s.today)}${figure('Last 7 days', s.week, `${fmt(s.lastWeek)} the week before`)}${figure('Last 30 days', s.month)}${figure('All time', s.allTime)}</dl>
+<svg class="days" viewBox="0 0 298 80" role="img" aria-label="Visitors on each of the last 30 days"><line class="base" x1="0" y1="80" x2="298" y2="80"/>${bars}</svg></section>
 <section class="group"><h2>Feed subscribers</h2>
 <dl class="figures">${figure('All', sub.total)}${figure('RSS', sub.rss)}${figure('Atom', sub.atom)}</dl>
-${sub.apps.length > 0 ? `<ul class="tally">${sub.apps.map((a) => `<li><span>${esc(a.name)}</span><span>${fmt(a.n)}</span></li>`).join('')}</ul>` : ''}
-<p>On ${esc(longDay(Date.parse(`${sub.day}T00:00:00Z`) / 1000))}: the counts feed services report, plus each other reader once.</p></section>
+${sub.apps.length > 0 ? `<ul class="tally">${sub.apps.map((a) => `<li><span>${esc(a.name)}</span><span>${fmt(a.n)}</span></li>`).join('')}</ul>` : ''}</section>
 </div>`,
   });
 }

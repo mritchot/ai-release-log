@@ -157,7 +157,6 @@ export async function record(db: D1Database, secret: string, v: Visit, ip: strin
     .run();
 }
 
-export const prune = (db: D1Database, now: number): Promise<unknown> => db.prepare('DELETE FROM views WHERE ts < ?1').bind(now - KEEP_DAYS * DAY).run();
 
 const sourceName = (id: string): string => {
   const s = SOURCES.find((x) => x.id === id);
@@ -214,7 +213,32 @@ export interface Stats {
   week: number;
   lastWeek: number;
   month: number;
+  allTime: number;
   subscribers: Subscribers;
+}
+
+/** Visitors per UTC day from ?1 on. A visitor counts once a day; a
+ *  visitor-day with three page views inside three seconds is a crawler's and
+ *  is left out. */
+const VISITORS =
+  "WITH v AS (SELECT day, visitor, ts FROM views WHERE kind = 'page' AND ts >= ?1), " +
+  `b AS (SELECT DISTINCT day || '|' || visitor AS k FROM (SELECT day, visitor, ts - LAG(ts, 2) OVER (PARTITION BY day, visitor ORDER BY ts) AS gap FROM v) WHERE gap <= ${BURST_SEC}) ` +
+  "SELECT day, count(DISTINCT visitor) AS n FROM v WHERE day || '|' || visitor NOT IN (SELECT k FROM b) GROUP BY day";
+
+/** Days the page counts from the visits themselves; older days come from
+ *  the daily totals. */
+const RECENT_DAYS = 37;
+
+const since = (now: number, days: number): number => Date.parse(`${isoDay(now - days * DAY)}T00:00:00Z`) / 1000;
+
+/** Keeps each complete day's visitor total, then deletes visits older than
+ *  400 days. Runs daily, so every day is totalled long before its visits go. */
+export async function prune(db: D1Database, now: number): Promise<void> {
+  await db
+    .prepare(`INSERT OR REPLACE INTO visitor_days (day, visitors) SELECT day, n FROM (${VISITORS}) WHERE day < ?2`)
+    .bind(since(now, RECENT_DAYS), isoDay(now))
+    .run();
+  await db.prepare('DELETE FROM views WHERE ts < ?1').bind(now - KEEP_DAYS * DAY).run();
 }
 
 const sum = (list: readonly { visitors: number }[]): number => list.reduce((n, d) => n + d.visitors, 0);
@@ -227,17 +251,12 @@ const sum = (list: readonly { visitors: number }[]): number => list.reduce((n, d
 export async function statsData(db: D1Database, now: number): Promise<Stats> {
   const today = isoDay(now);
   const yesterday = isoDay(now - DAY);
-  const from = Date.parse(`${isoDay(now - 37 * DAY)}T00:00:00Z`) / 1000;
-  const [visits, services, readers] = (await db.batch<Row>([
-    db
-      .prepare(
-        "WITH v AS (SELECT day, visitor, ts FROM views WHERE kind = 'page' AND ts >= ?1), " +
-          `b AS (SELECT DISTINCT day || '|' || visitor AS k FROM (SELECT day, visitor, ts - LAG(ts, 2) OVER (PARTITION BY day, visitor ORDER BY ts) AS gap FROM v) WHERE gap <= ${BURST_SEC}) ` +
-          "SELECT day, count(DISTINCT visitor) AS n FROM v WHERE day || '|' || visitor NOT IN (SELECT k FROM b) GROUP BY day",
-      )
-      .bind(from),
+  const from = since(now, RECENT_DAYS);
+  const [visits, services, readers, older] = (await db.batch<Row>([
+    db.prepare(VISITORS).bind(from),
     db.prepare("SELECT browser, path, max(subscribers) AS n FROM views WHERE kind = 'feed' AND day = ?1 AND subscribers IS NOT NULL GROUP BY browser, path").bind(yesterday),
     db.prepare("SELECT browser, path, count(DISTINCT visitor) AS n FROM views WHERE kind = 'feed' AND day = ?1 AND subscribers IS NULL GROUP BY browser, path").bind(yesterday),
+    db.prepare('SELECT coalesce(sum(visitors), 0) AS n FROM visitor_days WHERE day < ?1').bind(isoDay(from)),
   ])).map((r) => r.results);
   const byDay = new Map((visits ?? []).map((r) => [String(r.day), Number(r.n)]));
   const span = (back: number, length: number): { day: string; visitors: number }[] =>
@@ -261,6 +280,7 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
     week: sum(span(1, 7)),
     lastWeek: sum(span(8, 7)),
     month: sum(days),
+    allTime: Number(older?.[0]?.n ?? 0) + [...byDay.values()].reduce((a, b) => a + b, 0),
     subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: [...apps].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)) },
   };
 }
@@ -276,7 +296,7 @@ export async function weeklyReport(db: D1Database, states: Map<string, SourceSta
     text: [
       `Seven days to ${isoDay(now - DAY)}, in UTC days.`,
       '',
-      `Visitors: ${fmt(s.week)}. The seven days before: ${fmt(s.lastWeek)}. A visitor counts once a day.`,
+      `Visitors: ${fmt(s.week)}. The seven days before: ${fmt(s.lastWeek)}. All time: ${fmt(s.allTime)}.`,
       '',
       `Feed subscribers on ${sub.day}: ${fmt(sub.total)} (RSS ${fmt(sub.rss)}, Atom ${fmt(sub.atom)}).`,
       ...sub.apps.slice(0, 8).map((a) => `- ${a.name}: ${fmt(a.n)}`),
