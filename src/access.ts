@@ -1,7 +1,8 @@
 /** Verifies the Cloudflare Access JWT on every request for the stats page.
  *  Access gates the path at the edge; this is the second layer, so a
  *  misconfigured application or a stray route never serves the numbers.
- *  Mirrors ritchot-stats' access.ts. */
+ *  Mirrors access.ts in the ritchot.me stats Worker (`stats/` in the
+ *  ritchot-website repo). */
 import type { Env } from './env.ts';
 
 interface Jwk {
