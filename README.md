@@ -56,9 +56,9 @@ Node 22.12 or later (`.nvmrc`).
 
 ## How it works
 
-Every five minutes the Worker reads the third of the sources that has waited
-longest, so each source is read every 15 minutes. The sources are feeds,
-changelogs, news pages and model lists that the labs publish:
+On each run, the Worker reads the third of the sources that has waited
+longest. The sources are feeds, changelogs, news pages and model lists that
+the labs publish:
 
 | File | Holds |
 |---|---|
