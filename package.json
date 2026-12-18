@@ -1,12 +1,12 @@
 {
-  "name": "ai-lab-releases",
+  "name": "ai-release-log",
   "version": "0.1.0",
   "private": true,
   "license": "FSL-1.1-MIT",
   "type": "module",
   "engines": { "node": ">=22.12.0" },
   "scripts": {
-    "dev": "wrangler d1 migrations apply ai-lab-releases --local && wrangler dev --port 8790 --test-scheduled",
+    "dev": "wrangler d1 migrations apply ai-release-log --local && wrangler dev --port 8790 --test-scheduled",
     "collect:local": "curl -fsS 'http://localhost:8790/__scheduled?cron=*/5+*+*+*+*'",
     "frontier": "node --no-warnings --experimental-strip-types scripts/frontier.mjs",
     "check": "tsc -p tsconfig.json",

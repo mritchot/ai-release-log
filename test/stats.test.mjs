@@ -43,7 +43,7 @@ test('a source is named in the alert once, the day after it breaks', () => {
   const ok = (source) => [source, { source, checked: NOW, ok: true, lastOk: NOW, error: null, items: 3, etag: null, lastModified: null }];
   assert.equal(sourceAlert(new Map([ok('openai-news'), state('anthropic-news', NOW - 3600)]), NOW, 'https://x.test'), null);
   const mail = sourceAlert(new Map([state('anthropic-news', NOW - DAY - 3600), state('openai-news', NOW - 5 * DAY), state('gone-source', NOW - DAY - 60)]), NOW, 'https://x.test');
-  assert.equal(mail.subject, 'AI Lab Releases: 1 source stopped working');
+  assert.equal(mail.subject, 'AI Release Log: 1 source stopped working');
   assert.match(mail.text, /Anthropic, News: HTTP 403\. Last read 2026-12-16\./);
   assert.match(mail.text, /1 other source was already failing/);
   assert.equal(sourceAlert(new Map([state('anthropic-news', NOW - 3 * DAY)]), NOW, 'https://x.test'), null);

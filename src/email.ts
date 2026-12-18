@@ -12,7 +12,7 @@ export async function send(env: Env, mail: Mail, now: Date): Promise<void> {
   }
   const domain = env.EMAIL_FROM.split('@')[1] ?? 'localhost';
   const raw = [
-    `From: AI Lab Releases <${env.EMAIL_FROM}>`,
+    `From: AI Release Log <${env.EMAIL_FROM}>`,
     `To: ${to}`,
     // the subject stays ASCII, so it needs no encoding
     `Subject: ${mail.subject.replace(/[^\x20-\x7e]/g, '-')}`,

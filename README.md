@@ -1,4 +1,4 @@
-# AI Lab Releases
+# AI Release Log
 
 Announcements from AI labs in one list, collected from the labs' own sites.
 
@@ -75,7 +75,7 @@ families and products of each lab. New announcements go into the database.
 page shows when each source was last read and which ones fail.
 
 The collector names itself to each site as
-`AILabReleases/1.0 (+https://ailabreleases.com/contact/)`, set in
+`AIReleaseLog/1.0 (+https://aireleaselog.com/contact/)`, set in
 `src/site.ts`. A copy of this code must change it to its own name and contact
 page.
 

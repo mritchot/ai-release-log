@@ -128,7 +128,7 @@ export function sourceAlert(states: Map<string, SourceState>, now: number, site:
   if (fresh.length === 0) return null;
   const rest = all.length - fresh.length;
   return {
-    subject: `AI Lab Releases: ${fresh.length} ${fresh.length === 1 ? 'source' : 'sources'} stopped working`,
+    subject: `AI Release Log: ${fresh.length} ${fresh.length === 1 ? 'source' : 'sources'} stopped working`,
     text: [
       'Not read for more than a day:',
       ...fresh.map(line),
@@ -159,7 +159,7 @@ export async function weeklyReport(db: D1Database, states: Map<string, SourceSta
   ])).map((r) => r.results);
   const down = broken(states, now);
   return {
-    subject: `AI Lab Releases: week to ${isoDay(now)}`,
+    subject: `AI Release Log: week to ${isoDay(now)}`,
     text: [
       `Seven days to ${isoDay(now)}.`,
       '',

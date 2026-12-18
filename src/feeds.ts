@@ -99,7 +99,7 @@ ${items
   .map(
     (e) => `  <entry>
     <title${lang(e.title)}>${escXml(feedTitle(e))}</title>
-    <id>urn:ai-lab-releases:${escXml(idOf(e))}</id>
+    <id>urn:aireleaselog:${escXml(idOf(e))}</id>
     <link rel="alternate" type="text/html" href="${escXml(e.url)}"/>
     <published>${iso(e.published)}</published>
     <updated>${iso(e.published)}</updated>

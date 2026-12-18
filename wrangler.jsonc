@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ai-lab-releases",
+  "name": "ai-release-log",
   "main": "src/index.ts",
   // Fonts, CSS, scripts and the favicon; the Worker answers every other path.
   "assets": { "directory": "./public", "binding": "ASSETS" },
@@ -9,18 +9,18 @@
   "workers_dev": false,
   "preview_urls": false,
   "vars": {
-    // Absolute links in the feeds. Set to https://ailabreleases.com before deploying.
+    // Absolute links in the feeds. Set to https://aireleaselog.com before deploying.
     "SITE_URL": "http://localhost:8790",
     // Alerts and the weekly report. The sender's domain needs Email Routing;
     // ALERT_TO and VISITOR_SALT are secrets (`wrangler secret put`).
-    "EMAIL_FROM": "alerts@ailabreleases.com"
+    "EMAIL_FROM": "alerts@aireleaselog.com"
   },
   "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "ai-lab-releases",
-      // Local only. Replace with the id from `wrangler d1 create ai-lab-releases`.
+      "database_name": "ai-release-log",
+      // Local only. Replace with the id from `wrangler d1 create ai-release-log`.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
