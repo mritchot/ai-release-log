@@ -13,7 +13,11 @@
     "SITE_URL": "http://localhost:8790",
     // Alerts and the weekly report. The sender's domain needs Email Routing;
     // ALERT_TO and VISITOR_SALT are secrets (`wrangler secret put`).
-    "EMAIL_FROM": "alerts@aireleaselog.com"
+    "EMAIL_FROM": "alerts@aireleaselog.com",
+    // The Access application on aireleaselog.com/stats/. Until both are set,
+    // the stats page answers 404.
+    "ACCESS_TEAM_DOMAIN": "cool-mode-a9c1.cloudflareaccess.com",
+    "ACCESS_AUD": "REPLACE-with-the-Application-Audience-tag"
   },
   "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
