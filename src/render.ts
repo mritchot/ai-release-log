@@ -574,7 +574,7 @@ ${mail('lab or source', 'Email a suggestion')}</section>
 <section class="group"><h2>About this site</h2>
 <p>I built this site after Anthropic released its <a href="https://claude.com/changelog" ${ext}>changelog for Claude</a>. If you have tried to keep up with releases, you may have noticed how difficult that can be. I found this format easier to digest so I expanded it to all the AI labs I could collate. One place and easy to read!</p>
 <p>The site is independent and I have no connection to any of the AI labs. Titles and summaries come from each lab’s own page. For model weights on a lab’s Hugging Face page, this site writes the title and summary from the model’s listing.</p>
-<p>The site reads each lab’s pages every 15 minutes as <code>${esc(USER_AGENT)}</code>. A lab that wants its pages read less often, or not at all, can write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
+<p>The site reads each lab’s pages as <code>${esc(USER_AGENT)}</code>. A lab that wants its pages read less often, or not at all, can write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
 <p>The code is source-available under the <a href="https://fsl.software/" ${ext}>Functional Source License</a>, FSL-1.1-MIT. You may read, run and change it for any purpose except a competing product or service. Two years after each version is published, that version is also available under the MIT license.</p></section>
 </div>`,
   });
