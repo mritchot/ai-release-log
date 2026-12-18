@@ -1,5 +1,7 @@
-/** Entry module. Only the default handler is exported: the runtime treats
- *  every named export here as a Worker entrypoint. */
+/** Entry module. The runtime treats every named export here as a Worker
+ *  entrypoint: the default handler runs on every request, and `Site` answers
+ *  the main site's pages from Workers Cache. */
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import { collectAll, loadStates } from './collect.ts';
 import type { Env } from './env.ts';
 import { classify } from './classify.ts';
@@ -136,10 +138,15 @@ async function statsHost(request: Request, env: Env, url: URL, site: string): Pr
 function respond(request: Request, body: string, type: string, maxAge: number, status = 200): Response {
   const etag = `W/"${hash(body)}"`;
   const headers = { ...SECURITY, 'content-type': `${type}; charset=utf-8`, 'cache-control': `public, max-age=${maxAge}`, etag };
-  const weak = (tag: string): string => tag.trim().replace(/^W\//, '');
-  const held = (request.headers.get('if-none-match') ?? '').split(',').map(weak);
-  if (status === 200 && (held.includes(weak(etag)) || held.includes('*'))) return new Response(null, { status: 304, headers });
+  if (status === 200 && held(request, etag)) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : body, { status, headers });
+}
+
+/** Whether the reader already holds this ETag (weak comparison). */
+function held(request: Request, etag: string): boolean {
+  const weak = (tag: string): string => tag.trim().replace(/^W\//, '');
+  const tags = (request.headers.get('if-none-match') ?? '').split(',').map(weak);
+  return tags.includes(weak(etag)) || tags.includes('*');
 }
 
 export default {
@@ -157,61 +164,19 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { ...SECURITY, allow: 'GET, HEAD' } });
     }
-    const origin = env.SITE_URL.replace(/\/$/, '');
-    const now = Math.floor(Date.now() / 1000);
-
-    const topic = /^\/(labs|models)\/([a-z0-9-]{1,60})\/$/.exec(url.pathname);
-    if (topic) {
-      const { entries } = await load(env);
-      const [, kind, id = ''] = topic;
-      const lab = LAB_BY_ID.get(id);
-      if (kind === 'labs' && lab && SOURCES.some((s) => s.lab === id)) return respond(request, renderLab(lab, entries), 'text/html', 60);
-      const family = FAMILY_BY_ID.get(id);
-      if (kind === 'models' && family) return respond(request, renderModel(family, entries), 'text/html', 60);
-      return respond(request, renderNotFound(), 'text/html', 60, 404);
+    // the feeds are counted here, because a cached answer skips `Site`
+    if (request.method === 'GET' && (url.pathname === '/feed.xml' || url.pathname === '/atom.xml') && !unknownFilter(url.searchParams)) {
+      const path = `${url.pathname}${toQuery(parseFilters(url.searchParams))}`;
+      ctx.waitUntil(countFeed(request, env, path, Math.floor(Date.now() / 1000)).catch((err: unknown) => console.error('feed count', err)));
     }
-
-    switch (url.pathname) {
-      case '/': {
-        const { entries, states } = await load(env);
-        const filters = parseFilters(url.searchParams);
-        const asked = Number(url.searchParams.get('show'));
-        const show = Number.isInteger(asked) ? Math.min(Math.max(asked, PAGE), MAX_SHOW) : PAGE;
-        const html = renderChangelog({ filters, matches: applyFilters(entries, filters, now), counts: countOptions(entries, filters, now), topics: topicOptions(entries, filters), show, checked: lastCheck(states) });
-        return respond(request, html, 'text/html', 60);
-      }
-      case '/feed.xml':
-      case '/atom.xml': {
-        // a wrong name or value must not turn a narrow feed into a wide one
-        const wrong = unknownFilter(url.searchParams);
-        if (wrong) return respond(request, `Unknown filter or value: "${wrong}". See ${origin}/feeds/ for the feed addresses.\n`, 'text/plain', 300, 400);
-        const { entries, states } = await load(env);
-        const filters = parseFilters(url.searchParams);
-        if (request.method === 'GET') ctx.waitUntil(countFeed(request, env, `${url.pathname}${toQuery(filters)}`, now).catch((err: unknown) => console.error('feed count', err)));
-        const view = { entries: feedItems(applyFilters(entries, filters, now), now), filters, origin, checked: lastCheck(states) ?? now };
-        return url.pathname === '/feed.xml' ? respond(request, rss(view), 'application/rss+xml', 300) : respond(request, atom(view), 'application/atom+xml', 300);
-      }
-      case '/labs/': {
-        const { entries, states } = await load(env);
-        const counts = new Map<string, number>();
-        for (const e of entries) counts.set(e.lab, (counts.get(e.lab) ?? 0) + 1);
-        return respond(request, renderLabs(states, counts), 'text/html', 60);
-      }
-      case '/feeds/': {
-        const { entries } = await load(env);
-        return respond(request, renderFeeds(entries), 'text/html', 300);
-      }
-      case '/contact/':
-        return respond(request, renderContact(), 'text/html', 300);
-      case '/contact':
-      case '/labs':
-      case '/feeds':
-        return Response.redirect(`${url.origin}${url.pathname}/`, 301);
-      case '/robots.txt':
-        return respond(request, 'User-agent: *\nAllow: /\n', 'text/plain', 3600);
-      default:
-        return respond(request, renderNotFound(), 'text/html', 60, 404);
-    }
+    // the cache keys on the path alone, so only the main host reaches it. It
+    // must store full answers, so the reader's ETag is checked here instead.
+    const forwarded = new Request(request);
+    forwarded.headers.delete('if-none-match');
+    const answer = await (ctx.exports as unknown as { Site: Fetcher }).Site.fetch(forwarded);
+    const etag = answer.headers.get('etag');
+    if (answer.status === 200 && etag && held(request, etag)) return new Response(null, { status: 304, headers: answer.headers });
+    return answer;
   },
 
   async scheduled(controller, env, ctx): Promise<void> {
@@ -220,3 +185,69 @@ export default {
     else ctx.waitUntil(collectAll(env, now).finally(() => { if (cache) cache.at = 0; }));
   },
 } satisfies ExportedHandler<Env>;
+
+/** The main site's pages and feeds, answered from Workers Cache for as long
+ *  as their cache-control allows. */
+async function page(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const origin = env.SITE_URL.replace(/\/$/, '');
+  const now = Math.floor(Date.now() / 1000);
+
+  const topic = /^\/(labs|models)\/([a-z0-9-]{1,60})\/$/.exec(url.pathname);
+  if (topic) {
+    const { entries } = await load(env);
+    const [, kind, id = ''] = topic;
+    const lab = LAB_BY_ID.get(id);
+    if (kind === 'labs' && lab && SOURCES.some((s) => s.lab === id)) return respond(request, renderLab(lab, entries), 'text/html', 60);
+    const family = FAMILY_BY_ID.get(id);
+    if (kind === 'models' && family) return respond(request, renderModel(family, entries), 'text/html', 60);
+    return respond(request, renderNotFound(), 'text/html', 60, 404);
+  }
+
+  switch (url.pathname) {
+    case '/': {
+      const { entries, states } = await load(env);
+      const filters = parseFilters(url.searchParams);
+      const asked = Number(url.searchParams.get('show'));
+      const show = Number.isInteger(asked) ? Math.min(Math.max(asked, PAGE), MAX_SHOW) : PAGE;
+      const html = renderChangelog({ filters, matches: applyFilters(entries, filters, now), counts: countOptions(entries, filters, now), topics: topicOptions(entries, filters), show, checked: lastCheck(states) });
+      return respond(request, html, 'text/html', 60);
+    }
+    case '/feed.xml':
+    case '/atom.xml': {
+      // a wrong name or value must not turn a narrow feed into a wide one
+      const wrong = unknownFilter(url.searchParams);
+      if (wrong) return respond(request, `Unknown filter or value: "${wrong}". See ${origin}/feeds/ for the feed addresses.\n`, 'text/plain', 300, 400);
+      const { entries, states } = await load(env);
+      const filters = parseFilters(url.searchParams);
+      const view = { entries: feedItems(applyFilters(entries, filters, now), now), filters, origin, checked: lastCheck(states) ?? now };
+      return url.pathname === '/feed.xml' ? respond(request, rss(view), 'application/rss+xml', 300) : respond(request, atom(view), 'application/atom+xml', 300);
+    }
+    case '/labs/': {
+      const { entries, states } = await load(env);
+      const counts = new Map<string, number>();
+      for (const e of entries) counts.set(e.lab, (counts.get(e.lab) ?? 0) + 1);
+      return respond(request, renderLabs(states, counts), 'text/html', 60);
+    }
+    case '/feeds/': {
+      const { entries } = await load(env);
+      return respond(request, renderFeeds(entries), 'text/html', 300);
+    }
+    case '/contact/':
+      return respond(request, renderContact(), 'text/html', 300);
+    case '/contact':
+    case '/labs':
+    case '/feeds':
+      return Response.redirect(`${url.origin}${url.pathname}/`, 301);
+    case '/robots.txt':
+      return respond(request, 'User-agent: *\nAllow: /\n', 'text/plain', 3600);
+    default:
+      return respond(request, renderNotFound(), 'text/html', 60, 404);
+  }
+}
+
+export class Site extends WorkerEntrypoint<Env> {
+  override fetch(request: Request): Promise<Response> {
+    return page(request, this.env);
+  }
+}
