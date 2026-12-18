@@ -11,7 +11,8 @@
     "frontier": "node --no-warnings --experimental-strip-types scripts/frontier.mjs",
     "check": "tsc -p tsconfig.json",
     "test": "node scripts/run-tests.mjs",
-    "build": "npm run check && npm test"
+    "build": "npm run check && npm test",
+    "deploy": "npm run build && wrangler d1 migrations apply ai-release-log --remote && wrangler deploy"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260907.1",

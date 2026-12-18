@@ -21,18 +21,16 @@
     // Alerts and the weekly report. The sender's domain needs Email Routing;
     // ALERT_TO and VISITOR_SALT are secrets (`wrangler secret put`).
     "EMAIL_FROM": "alerts@aireleaselog.com",
-    // The Access application on stats.aireleaselog.com. Until both are set,
-    // the stats page answers 404.
-    "ACCESS_TEAM_DOMAIN": "cool-mode-a9c1.cloudflareaccess.com",
-    "ACCESS_AUD": "REPLACE-with-the-Application-Audience-tag"
+    // The Access application on stats.aireleaselog.com; its Audience tag is
+    // the ACCESS_AUD secret. Until both are set, the stats page answers 404.
+    "ACCESS_TEAM_DOMAIN": "cool-mode-a9c1.cloudflareaccess.com"
   },
   "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "ai-release-log",
-      // Local only. Replace with the id from `wrangler d1 create ai-release-log`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "cc8dbc8f-a801-44c7-b412-6dbc983fcdc7",
       "migrations_dir": "migrations"
     }
   ],
