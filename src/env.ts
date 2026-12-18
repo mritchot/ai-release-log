@@ -11,6 +11,10 @@ export interface Env {
   ALERT_TO?: string;
   /** Secret: salts the daily visitor code. Unset, nothing is counted. */
   VISITOR_SALT?: string;
+  /** The Cloudflare Access team domain, such as "name.cloudflareaccess.com". Unset, the stats page answers 404. */
+  ACCESS_TEAM_DOMAIN?: string;
+  /** The Application Audience tag of the Access application on /stats/. */
+  ACCESS_AUD?: string;
   /** "1" in local development: mail is printed, not sent. */
   DEV?: string;
 }

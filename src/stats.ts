@@ -19,6 +19,8 @@ export interface Visit {
   referrer: string | null;
   browser: string;
   country: string | null;
+  /** What a feed service reports for this feed; null for one reader. */
+  subscribers?: number | null;
 }
 
 const DAY = 86400;
@@ -26,12 +28,53 @@ const DAY = 86400;
 const KEEP_DAYS = 400;
 const PAGES = new Set(['/', '/labs/', '/feeds/', '/contact/']);
 
+// The bot checks below are ritchot.me's (its collector's lib.ts), so both
+// sites count visitors the same way.
 const BOT =
-  /bot|crawl|spider|slurp|scrap|fetch|headless|phantom|python|curl\/|wget|httpclient|java\/|go-http|okhttp|libwww|monitor|uptime|pingdom|lighthouse|pagespeed|preview|externalhit|ahrefs|semrush|gptbot|claude|anthropic|openai|perplexity|ccbot|bytespider|petalbot|dataforseo/i;
+  /bot|crawl|spider|slurp|scrap|fetch|headless|phantom|python|curl\/|wget|httpclient|java\/|go-http|okhttp|libwww|monitor|uptime|pingdom|lighthouse|pagespeed|preview|externalhit|whatsapp|telegram|discord|slack|embedly|pinterest|ahrefs|semrush|mj12|dotbot|petalbot|bytespider|gptbot|claude|anthropic|openai|perplexity|ccbot|applebot|amazonbot|dataforseo|feed|rss|yandex|baidu|ia_archiver|archive\.org/i;
 
 /** A declared bot. A headless Chromium that hides it in the user agent still
  *  names itself in Sec-CH-UA. */
 export const isBot = (ua: string | null, secChUa: string | null): boolean => !ua || ua.length < 20 || BOT.test(ua) || /headless/i.test(secChUa ?? '');
+
+/** Cloud and web-hosting networks, by Cloudflare's AS organization name.
+ *  Readers almost never browse from one; crawlers that pose as browsers
+ *  mostly do. Cloudflare, Akamai, Fastly and consumer VPNs stay off the list:
+ *  iCloud Private Relay, WARP and VPNs carry real readers. */
+const HOSTING =
+  /amazon|google(?! fiber)|microsoft|oracle|alibaba|tencent|huawei|digitalocean|linode|vultr|choopa|hetzner|ovh|contabo|scaleway|leaseweb|ionos|hostinger|hostpapa|godaddy|kamatera|meta platforms|facebook|zenlayer|colocrossing|hostwinds|netcup|bytedance/i;
+
+export const isHosting = (asOrganization: unknown): boolean => typeof asOrganization === 'string' && HOSTING.test(asOrganization);
+
+/** Estimated Google Chrome major version on a date: 133 on 4 February 2025,
+ *  then one every 30 days, which keeps the estimate at or under the real one. */
+export const chromeMajorOn = (date: Date): number => 133 + Math.floor((date.valueOf() - Date.UTC(2025, 1, 4)) / (30 * 86400000));
+
+/** A Google Chrome user agent more than ten releases behind. Chrome updates
+ *  itself; scrapers pin old strings. Edge, Opera and Chromium browsers that
+ *  trail Chrome are left out. */
+export function isStaleChrome(ua: string, now: Date): boolean {
+  const m = /Chrome\/(\d+)[\d.]* (?:Mobile )?Safari\/537\.36$/.exec(ua);
+  if (!m || /SamsungBrowser|UCBrowser|QQBrowser|MiuiBrowser|HuaweiBrowser|YaBrowser|; wv\)/.test(ua)) return false;
+  return Number(m[1]) < chromeMajorOn(now) - 10;
+}
+
+/** Search engines, AI crawlers, scanners and HTTP tools that fetch a feed
+ *  without anyone subscribed. Feed readers name themselves "feed" or "RSS",
+ *  so feeds use this list instead of the one above. */
+const FEED_CRAWLER =
+  /googlebot|bingbot|applebot|yandex|baidu|petalbot|bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|perplexity|ccbot|amazonbot|ahrefs|semrush|mj12|dotbot|dataforseo|facebookexternalhit|meta-externalagent|duckduckbot|archive\.org|ia_archiver|curl\/|wget|python-requests|python-urllib|go-http-client|okhttp|java\/|headless/i;
+
+export const isFeedCrawler = (ua: string | null): boolean => !ua || ua.length < 6 || FEED_CRAWLER.test(ua);
+
+/** The subscriber count a feed service puts in its user agent: Feedly's
+ *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers". */
+export function subscribersOf(ua: string | null): number | null {
+  const m = /(\d[\d,]*)\s+(?:subscribers?|readers?)\b/i.exec(ua ?? '');
+  if (!m) return null;
+  const n = Number((m[1] ?? '').replace(/,/g, ''));
+  return Number.isSafeInteger(n) && n >= 0 && n < 10_000_000 ? n : null;
+}
 
 /** Browser family, from Sec-CH-UA when the browser sends it. */
 export function browserOf(ua: string | null, secChUa: string | null): string {
@@ -46,8 +89,16 @@ export function browserOf(ua: string | null, secChUa: string | null): string {
   return 'Other';
 }
 
-/** The reader's name from a feed request's user agent: "Feedly", "NetNewsWire". */
-export const readerOf = (ua: string | null): string => (/^([A-Za-z][\w .-]{1,30}?)[/ ;(]/.exec(ua ?? '')?.[1] ?? 'Other').trim();
+/** The reader's name from a feed request's user agent: "Feedly",
+ *  "NetNewsWire", or "Miniflux" from "Mozilla/5.0 (compatible; Miniflux/2.2)".
+ *  A plain browser string is "Web browser". */
+export function readerOf(ua: string | null): string {
+  const text = ua ?? '';
+  const compatible = /\(compatible;\s*([A-Za-z][\w .-]{1,30}?)[/;)]/.exec(text)?.[1];
+  if (compatible && !/^MSIE\b/.test(compatible)) return compatible.trim();
+  if (/^Mozilla\//.test(text)) return 'Web browser';
+  return (/^([A-Za-z][\w .-]{1,30}?)[/ ;(]/.exec(text)?.[1] ?? 'Other').trim();
+}
 
 /** The external host a visit came from, or null for direct and same-site. */
 export function referrerHost(referer: string | null, self: string): string | null {
@@ -99,10 +150,10 @@ export async function record(db: D1Database, secret: string, v: Visit, ip: strin
   const visitor = await visitorCode(secret, day, ip, ua);
   await db
     .prepare(
-      'INSERT INTO views (ts, day, kind, path, visitor, referrer, browser, country) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 ' +
+      'INSERT INTO views (ts, day, kind, path, visitor, referrer, browser, country, subscribers) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10 ' +
         'WHERE NOT EXISTS (SELECT 1 FROM views WHERE kind = ?3 AND ts >= ?9 AND visitor = ?5 AND path = ?4)',
     )
-    .bind(v.ts, day, v.kind, v.path, visitor, v.referrer, v.browser, v.country, Date.parse(`${day}T00:00:00Z`) / 1000)
+    .bind(v.ts, day, v.kind, v.path, visitor, v.referrer, v.browser, v.country, Date.parse(`${day}T00:00:00Z`) / 1000, v.subscribers ?? null)
     .run();
 }
 
@@ -139,52 +190,101 @@ export function sourceAlert(states: Map<string, SourceState>, now: number, site:
   };
 }
 
-type Row = Record<string, string | number>;
-const top = (rows: Row[], label: string, empty = 'None.'): string[] =>
-  rows.length === 0 ? [empty] : rows.map((r) => `- ${String(r[label] ?? 'Direct')}: ${fmt(Number(r.n))}`);
+type Row = Record<string, string | number | null>;
 
-/** The Thursday report: the last seven days of visits and feed readers, and
- *  every source that is failing. */
-export async function weeklyReport(db: D1Database, states: Map<string, SourceState>, now: number, site: string): Promise<Mail> {
-  const from = now - 7 * DAY;
-  const q = (sql: string): D1PreparedStatement => db.prepare(sql).bind(from);
-  const [visits, pages, refs, countries, readers, feeds, apps] = (await db.batch<Row>([
-    q("SELECT count(*) AS n, count(DISTINCT day || visitor) AS v FROM views WHERE kind = 'page' AND ts >= ?1"),
-    q("SELECT path, count(*) AS n FROM views WHERE kind = 'page' AND ts >= ?1 GROUP BY path ORDER BY n DESC LIMIT 10"),
-    q("SELECT referrer, count(*) AS n FROM views WHERE kind = 'page' AND ts >= ?1 AND referrer IS NOT NULL GROUP BY referrer ORDER BY n DESC LIMIT 10"),
-    q("SELECT country, count(DISTINCT day || visitor) AS n FROM views WHERE kind = 'page' AND ts >= ?1 GROUP BY country ORDER BY n DESC LIMIT 5"),
-    db.prepare("SELECT count(DISTINCT visitor) AS n FROM views WHERE kind = 'feed' AND day = ?1").bind(isoDay(now - DAY)),
-    q("SELECT path, count(*) AS n FROM views WHERE kind = 'feed' AND ts >= ?1 GROUP BY path ORDER BY n DESC LIMIT 10"),
-    q("SELECT browser, count(DISTINCT day || visitor) AS n FROM views WHERE kind = 'feed' AND ts >= ?1 GROUP BY browser ORDER BY n DESC LIMIT 5"),
+/** Seconds apart that make three page views a crawler's, the same rule as
+ *  ritchot.me's dashboard: no reader opens three pages in three seconds. */
+const BURST_SEC = 3;
+
+export interface Subscribers {
+  /** The UTC day counted. */
+  day: string;
+  total: number;
+  rss: number;
+  atom: number;
+  /** By reader app or service, largest first. */
+  apps: { name: string; n: number }[];
+}
+
+export interface Stats {
+  /** Visitors on each of the last 30 UTC days, oldest first; the last is today so far. */
+  days: { day: string; visitors: number }[];
+  today: number;
+  /** The seven complete days before today, and the seven before those. */
+  week: number;
+  lastWeek: number;
+  month: number;
+  subscribers: Subscribers;
+}
+
+const sum = (list: readonly { visitors: number }[]): number => list.reduce((n, d) => n + d.visitors, 0);
+
+/** Visitors and feed subscribers, as the stats page and the digest show
+ *  them. A visitor counts once a UTC day; a visitor-day with three page views
+ *  inside three seconds is a crawler's and is left out. Subscribers are the
+ *  counts feed services report, plus each other reader once, on the last
+ *  complete day. */
+export async function statsData(db: D1Database, now: number): Promise<Stats> {
+  const today = isoDay(now);
+  const yesterday = isoDay(now - DAY);
+  const from = Date.parse(`${isoDay(now - 37 * DAY)}T00:00:00Z`) / 1000;
+  const [visits, services, readers] = (await db.batch<Row>([
+    db
+      .prepare(
+        "WITH v AS (SELECT day, visitor, ts FROM views WHERE kind = 'page' AND ts >= ?1), " +
+          `b AS (SELECT DISTINCT day || '|' || visitor AS k FROM (SELECT day, visitor, ts - LAG(ts, 2) OVER (PARTITION BY day, visitor ORDER BY ts) AS gap FROM v) WHERE gap <= ${BURST_SEC}) ` +
+          "SELECT day, count(DISTINCT visitor) AS n FROM v WHERE day || '|' || visitor NOT IN (SELECT k FROM b) GROUP BY day",
+      )
+      .bind(from),
+    db.prepare("SELECT browser, path, max(subscribers) AS n FROM views WHERE kind = 'feed' AND day = ?1 AND subscribers IS NOT NULL GROUP BY browser, path").bind(yesterday),
+    db.prepare("SELECT browser, path, count(DISTINCT visitor) AS n FROM views WHERE kind = 'feed' AND day = ?1 AND subscribers IS NULL GROUP BY browser, path").bind(yesterday),
   ])).map((r) => r.results);
+  const byDay = new Map((visits ?? []).map((r) => [String(r.day), Number(r.n)]));
+  const span = (back: number, length: number): { day: string; visitors: number }[] =>
+    Array.from({ length }, (_, i) => {
+      const day = isoDay(now - (back + length - 1 - i) * DAY);
+      return { day, visitors: byDay.get(day) ?? 0 };
+    });
+  const days = span(0, 30);
+  const apps = new Map<string, number>();
+  let rss = 0;
+  let atom = 0;
+  for (const r of [...(services ?? []), ...(readers ?? [])]) {
+    const n = Number(r.n);
+    if (String(r.path).startsWith('/atom.xml')) atom += n;
+    else rss += n;
+    apps.set(String(r.browser), (apps.get(String(r.browser)) ?? 0) + n);
+  }
+  return {
+    days,
+    today: byDay.get(today) ?? 0,
+    week: sum(span(1, 7)),
+    lastWeek: sum(span(8, 7)),
+    month: sum(days),
+    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: [...apps].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)) },
+  };
+}
+
+/** The Thursday digest: visitors over the last seven complete days, feed
+ *  subscribers, and every source that is failing. */
+export async function weeklyReport(db: D1Database, states: Map<string, SourceState>, now: number, site: string): Promise<Mail> {
+  const s = await statsData(db, now);
+  const sub = s.subscribers;
   const down = broken(states, now);
   return {
-    subject: `AI Release Log: week to ${isoDay(now)}`,
+    subject: `AI Release Log: week to ${isoDay(now - DAY)}`,
     text: [
-      `Seven days to ${isoDay(now)}.`,
+      `Seven days to ${isoDay(now - DAY)}, in UTC days.`,
       '',
-      `Visits: ${fmt(Number(visits?.[0]?.v ?? 0))}. Page views: ${fmt(Number(visits?.[0]?.n ?? 0))}.`,
+      `Visitors: ${fmt(s.week)}. The seven days before: ${fmt(s.lastWeek)}. A visitor counts once a day.`,
       '',
-      'Pages',
-      ...top(pages ?? [], 'path'),
-      '',
-      'Sites that sent visitors',
-      ...top(refs ?? [], 'referrer'),
-      '',
-      'Countries, by visits',
-      ...top(countries ?? [], 'country'),
-      '',
-      `Feed readers yesterday: ${fmt(Number(readers?.[0]?.n ?? 0))}. A service that reads one feed for many people, such as Feedly, counts once.`,
-      '',
-      'Feeds, counting each reader once a day',
-      ...top(feeds ?? [], 'path'),
-      '',
-      'Feed readers by app, counted the same way',
-      ...top(apps ?? [], 'browser'),
+      `Feed subscribers on ${sub.day}: ${fmt(sub.total)} (RSS ${fmt(sub.rss)}, Atom ${fmt(sub.atom)}).`,
+      ...sub.apps.slice(0, 8).map((a) => `- ${a.name}: ${fmt(a.n)}`),
       '',
       down.length === 0 ? 'Every source is working.' : `Failing for more than a day (${down.length}):`,
       ...down.map(line),
       '',
+      `Stats: ${site}/stats/`,
       `Sources: ${site}/labs/`,
     ].join('\n'),
   };

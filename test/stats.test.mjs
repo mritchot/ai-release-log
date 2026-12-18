@@ -1,7 +1,7 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pagePath, parseHit, readerOf, record, sourceAlert, weeklyReport } from '../src/stats.ts';
+import { isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, readerOf, record, sourceAlert, statsData, subscribersOf, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -16,6 +16,8 @@ test('a page keeps its filters in one order, and never the search words', () => 
   assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { path: '/', referrer: 'https://news.ycombinator.com/' });
   assert.equal(readerOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), 'Feedly');
   assert.equal(readerOf(null), 'Other');
+  assert.equal(readerOf('Mozilla/5.0 (compatible; Miniflux/2.2.6; +https://miniflux.app)'), 'Miniflux');
+  assert.equal(readerOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'), 'Web browser');
 });
 
 test('a visitor counts once a day for each page, and the report adds them up', async () => {
@@ -30,12 +32,53 @@ test('a visitor counts once a day for each page, and the report adds them up', a
   assert.equal(env.rows('SELECT count(*) AS n FROM views')[0].n, 4);
   const codes = env.rows("SELECT DISTINCT visitor FROM views WHERE kind = 'page'").map((r) => r.visitor);
   assert.equal(codes.length, 2, 'the code changes with the day');
+});
+
+test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping crawlers', () => {
+  assert.equal(isHosting('Amazon.com, Inc.'), true);
+  assert.equal(isHosting('Cloudflare, Inc.'), false);
+  assert.equal(isStaleChrome('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', new Date(NOW * 1000)), true);
+  assert.equal(isStaleChrome('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36', new Date(NOW * 1000)), false);
+  assert.equal(isFeedCrawler('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), false);
+  assert.equal(isFeedCrawler('NetNewsWire (RSS Reader; https://netnewswire.com/)'), false);
+  assert.equal(isFeedCrawler('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'), true);
+  assert.equal(isFeedCrawler('curl/8.7.1'), true);
+  assert.equal(subscribersOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 1,204 subscribers)'), 1204);
+  assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
+});
+
+test('stats: visitors once a day without crawler bursts, subscribers from services and readers', async () => {
+  const env = database();
+  const today = Date.parse('2026-12-17T00:00:00Z') / 1000;
+  const page = (path, ts, ip, ua = 'UA') => record(env.DB, 'salt', { ts, kind: 'page', path, referrer: null, browser: 'Firefox', country: 'SG' }, ip, ua);
+  const feed = (path, ts, ip, ua, subscribers = null) => record(env.DB, 'salt', { ts, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: null, subscribers }, ip, ua);
+  await page('/', today - DAY + 100, '1');
+  await page('/labs/', today - DAY + 200, '1');
+  await page('/', today - DAY + 300, '2');
+  await page('/', today - 3 * DAY, '3');
+  // a crawler: three pages inside three seconds
+  await page('/', today - DAY + 500, '9');
+  await page('/labs/', today - DAY + 501, '9');
+  await page('/feeds/', today - DAY + 502, '9');
+  await page('/', today + 60, '4');
+  await feed('/feed.xml', today - DAY + 10, '5', 'Feedly/1.0 (+http://www.feedly.com/fetcher.html; 10 subscribers)', 10);
+  await feed('/feed.xml', today - DAY + 9000, '6', 'Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)', 12);
+  await feed('/atom.xml?lab=openai', today - DAY + 20, '7', 'NetNewsWire (RSS Reader; https://netnewswire.com/)');
+  await feed('/atom.xml?lab=openai', today - DAY + 30, '8', 'NetNewsWire (RSS Reader; https://netnewswire.com/)');
+  const s = await statsData(env.DB, NOW);
+  assert.equal(s.today, 1);
+  assert.equal(s.week, 3);
+  assert.equal(s.month, 4);
+  assert.equal(s.days.length, 30);
+  assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
+  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }] });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
-  assert.match(mail.text, /Visits: 2\. Page views: 3\./);
-  assert.match(mail.text, /- example\.com: 3/);
-  assert.match(mail.text, /Feed readers yesterday: 0\./);
-  assert.match(mail.text, /- \/feed\.xml: 1/);
+  assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
+  assert.match(mail.text, /Visitors: 3\. The seven days before: 0\./);
+  assert.match(mail.text, /Feed subscribers on 2026-12-16: 14 \(RSS 12, Atom 2\)\./);
+  assert.match(mail.text, /- Feedly: 12/);
   assert.match(mail.text, /Every source is working\./);
+  assert.match(mail.text, /Stats: https:\/\/x\.test\/stats\//);
 });
 
 test('a source is named in the alert once, the day after it breaks', () => {
@@ -47,4 +90,12 @@ test('a source is named in the alert once, the day after it breaks', () => {
   assert.match(mail.text, /Anthropic, News: HTTP 403\. Last read 2026-12-16\./);
   assert.match(mail.text, /1 other source was already failing/);
   assert.equal(sourceAlert(new Map([state('anthropic-news', NOW - 3 * DAY)]), NOW, 'https://x.test'), null);
+});
+
+test('the stats page stays closed unless Access is configured and its token checks out', async () => {
+  const { verifyAccess } = await import('../src/access.ts');
+  const request = new Request('https://aireleaselog.com/stats/', { headers: { 'cf-access-jwt-assertion': 'a.b.c' } });
+  assert.equal(await verifyAccess(request, {}), false);
+  assert.equal(await verifyAccess(request, { ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' }), false);
+  assert.equal(await verifyAccess(new Request('https://aireleaselog.com/stats/'), { DEV: '1' }), true);
 });

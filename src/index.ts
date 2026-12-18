@@ -7,10 +7,11 @@ import { FAMILY_BY_ID, topics } from './families.ts';
 import { atom, feedItems, rss } from './feeds.ts';
 import { LAB_BY_ID, SOURCES } from './labs.ts';
 import { applyFilters, countOptions, parseFilters, resolve, toQuery, topicOptions, unknownFilter } from './filter.ts';
-import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound } from './render.ts';
+import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound, renderStats } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
 import { send } from './email.ts';
-import { browserOf, isBot, parseHit, prune, readerOf, record, referrerHost, sourceAlert, type Visit, weeklyReport } from './stats.ts';
+import { verifyAccess } from './access.ts';
+import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, record, referrerHost, sourceAlert, statsData, subscribersOf, type Visit, weeklyReport } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -98,18 +99,24 @@ async function hit(request: Request, body: string, env: Env, url: URL): Promise<
   const hints = request.headers.get('sec-ch-ua');
   // only this site's pages report; a post from elsewhere is forged
   const site = request.headers.get('sec-fetch-site');
-  if ((site ? site !== 'same-origin' : /Chrome\/|Firefox\//.test(ua ?? '')) || isBot(ua, hints)) return;
+  if (site ? site !== 'same-origin' : /Chrome\/|Firefox\//.test(ua ?? '')) return;
+  const origin = request.headers.get('origin');
+  if (origin && origin !== url.origin) return;
+  const cf = request.cf as { asOrganization?: unknown } | undefined;
+  if (isBot(ua, hints) || isHosting(cf?.asOrganization) || isStaleChrome(ua ?? '', new Date())) return;
   const report = parseHit(body);
   if (!report) return;
   const visit: Visit = { ts: Math.floor(Date.now() / 1000), kind: 'page', path: report.path, referrer: referrerHost(report.referrer, url.hostname), browser: browserOf(ua, hints), country: countryOf(request) };
   await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
 }
 
-/** One feed reader, once a day per feed address. */
+/** One feed reader, once a day per feed address. A crawler, or a person
+ *  opening the feed in a browser tab, is not a subscriber. */
 async function countFeed(request: Request, env: Env, path: string, now: number): Promise<void> {
   if (!env.VISITOR_SALT) return;
   const ua = request.headers.get('user-agent');
-  const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request) };
+  if (isFeedCrawler(ua) || request.headers.get('sec-fetch-dest') === 'document') return;
+  const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request), subscribers: subscribersOf(ua) };
   await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
 }
 
@@ -184,8 +191,14 @@ export default {
       case '/labs':
       case '/feeds':
         return Response.redirect(`${url.origin}${url.pathname}/`, 301);
+      case '/stats/': {
+        // the numbers are the author's: Access lets only the author through
+        if (!(await verifyAccess(request, env))) return respond(request, renderNotFound(), 'text/html', 0, 404);
+        const html = renderStats(await statsData(env.DB, now), now);
+        return new Response(request.method === 'HEAD' ? null : html, { headers: { ...SECURITY, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' } });
+      }
       case '/robots.txt':
-        return respond(request, 'User-agent: *\nAllow: /\n', 'text/plain', 3600);
+        return respond(request, 'User-agent: *\nDisallow: /stats/\n', 'text/plain', 3600);
       default:
         return respond(request, renderNotFound(), 'text/html', 60, 404);
     }

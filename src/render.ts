@@ -27,6 +27,7 @@ import { FAMILIES, type Family } from './families.ts';
 import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, USER_AGENT } from './site.ts';
+import type { Stats } from './stats.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
 
@@ -562,6 +563,36 @@ ${mail('lab or source', 'Email a suggestion')}</section>
 <p>The site is independent and I have no connection to any of the AI labs. Titles and summaries come from each lab’s own page. For model weights on a lab’s Hugging Face page, this site writes the title and summary from the model’s listing.</p>
 <p>The site reads each lab’s pages every 15 minutes as <code>${esc(USER_AGENT)}</code>. A lab that wants its pages read less often, or not at all, can write to <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
 <p>The code is source-available under the <a href="https://fsl.software/" ${ext}>Functional Source License</a>, FSL-1.1-MIT. You may read, run and change it for any purpose except a competing product or service. Two years after each version is published, that version is also available under the MIT license.</p></section>
+</div>`,
+  });
+}
+
+/** The author's stats page: visitors and feed subscribers. Behind Access. */
+export function renderStats(s: Stats, now: number): string {
+  const top = Math.max(1, ...s.days.map((d) => d.visitors));
+  const bars = s.days
+    .map((d, i) => {
+      const h = d.visitors === 0 ? 0 : Math.max(1, Math.round((d.visitors / top) * 72));
+      return `<rect class="${i === s.days.length - 1 ? 'bar now' : 'bar'}" x="${i * 10}" y="${80 - h}" width="8" height="${h}"><title>${shortDay(Date.parse(`${d.day}T00:00:00Z`) / 1000)}: ${fmt(d.visitors)}</title></rect>`;
+    })
+    .join('');
+  const figure = (label: string, n: number, note = ''): string => `<div><dt>${label}</dt><dd>${fmt(n)}${note ? ` <span class="was">${note}</span>` : ''}</dd></div>`;
+  const sub = s.subscribers;
+  return shell({
+    path: null,
+    title: `Stats · ${SITE_NAME}`,
+    description: 'Visitors and feed subscribers.',
+    noindex: true,
+    main: `<div class="lead"><div><h1>Stats</h1><p class="lede">${esc(longDay(now))}, ${esc(clock(now))}</p></div></div>
+<div class="body">
+<section class="group"><h2>Visitors</h2>
+<dl class="figures">${figure('Today', s.today)}${figure('Last 7 days', s.week, `${fmt(s.lastWeek)} the week before`)}${figure('Last 30 days', s.month)}</dl>
+<svg class="days" viewBox="0 0 298 80" role="img" aria-label="Visitors on each of the last 30 days"><line class="base" x1="0" y1="80" x2="298" y2="80"/>${bars}</svg>
+<p>A visitor counts once a UTC day. Bots, cloud networks and crawler bursts are left out.</p></section>
+<section class="group"><h2>Feed subscribers</h2>
+<dl class="figures">${figure('All', sub.total)}${figure('RSS', sub.rss)}${figure('Atom', sub.atom)}</dl>
+${sub.apps.length > 0 ? `<ul class="tally">${sub.apps.map((a) => `<li><span>${esc(a.name)}</span><span>${fmt(a.n)}</span></li>`).join('')}</ul>` : ''}
+<p>On ${esc(longDay(Date.parse(`${sub.day}T00:00:00Z`) / 1000))}: the counts feed services report, plus each other reader once.</p></section>
 </div>`,
   });
 }
