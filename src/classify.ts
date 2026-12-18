@@ -4,7 +4,7 @@ import type { EntryType, RawItem, Source, Stage, Weights } from './types.ts';
 
 /** Families whose weights the lab publishes. A model named here is open. */
 const OPEN =
-  /\b(?:gpt-oss(?:-safeguard)?|whisper|gemma|\w*gemma\b|timesfm|magenta|llama|muse spark open|muse glimmer|chronos|mitra|ergo|deepseek[- ](?:v|r|ocr|math|prover|coder|vl)[\w.-]*|minimax[- ]m\d|minimax[- ]h\d|qwen-image(?!-(?:3|[\d.]+-(?:pro|max|plus)))|kimi[- ]k\d|step-?3|step[- ]5[- ]preview|glm-\d|nemotron|phi-\d|olmo|molmo|tulu|ling-|ring-|ming-|inkling|beam|mimo)/i;
+  /\b(?:gpt-oss(?:-safeguard)?|whisper|gemma|\w*gemma\b|timesfm|magenta|llama|muse spark open|muse glimmer|chronos|mitra|ergo|deepseek[- ](?:v|r|ocr|math|prover|coder|vl)[\w.-]*|minimax[- ]m\d|minimax[- ]h\d|qwen-image(?!-(?:3|[\d.]+-(?:pro|max|plus)))|kimi[- ]k\d|step-?3|step[- ]5[- ]preview|glm-\d|nemotron|phi-\d|olmo|molmo|tulu|ling-|ring-|ming-|inkling|beam|mimo|mistral 5|nemochonks?)/i;
 
 /** Products and families offered only through the lab's own service. */
 const CLOSED =
@@ -107,7 +107,8 @@ function typeOf(item: RawItem, source: Source): EntryType {
     if (before.trim() === '' && /\d/.test(name.name) && /^(?:released|introducing|we[’']re rolling out) /i.test(item.summary) && item.summary.replace(/^(?:released|introducing|we[’']re rolling out) /i, '').startsWith(name.name)) return 'model';
     // "Muse Wonder: A Frontier Model For ..."
     if (before.trim() === '' && /^[:：] (?:an?|our|the)\b.{0,40}\bmodel\b/i.test(after)) return 'model';
-    if (before.trim() === '' && /^(?: [A-Z][\w.]*)? and [A-Z][\w.]*$/.test(after)) return 'model';
+    // "Mistral 5. Nano and Flash"
+    if (before.trim() === '' && /^\.?(?: [A-Z][\w.]*)? and [A-Z][\w.]*$/.test(after)) return 'model';
     // in a research feed a name without a version is often a subject: "AlphaFold Kinome: ..."
     const versioned = /\d/.test(t.split(/[:：]/)[0] ?? '') || (source.type !== 'research' && !item.tags.some((tag) => TAG_TYPE[tag] === 'safety'));
     if (before.trim() === '' && versioned && /^(?: [\w.-]+){0,2}(?:[:：]| [—–] )/.test(after)) return 'model';

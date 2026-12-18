@@ -141,4 +141,15 @@ export const HUBS: readonly Source[] = [
   releases('boson-ai', 'bosonai', { own: /^(?:higgs|orze)/ }),
   releases('hume-ai', 'HumeAI', { own: /^tada/, not: /\bcodec\b/ }),
   releases('resemble-ai', 'ResembleAI', { own: /^(?:chatterbox|dramabox|resemble)/, not: /multilingual [a-z]{2}\b/ }),
+  releases('superwhisper', 'superwhisper', { not: /\bgguf\b/ }),
+  releases('jina-ai', 'jinaai', { not: /\b(?:gguf|mlx|nvfp4|mxfp8|fp8|onnx)\b/ }),
+  // speculators made for other labs' models stay out
+  releases('together-ai', 'togethercomputer', { not: /\baurora spec\b/ }),
+  // ports and quantizations of other models stay out
+  releases('answer-ai', 'answerdotai', { not: /\b(?:onnx|hqq|readbench|checkpoints)\b/ }),
+  releases('essential-ai', 'EssentialAI', { not: /\bgguf\b/ }),
+  releases('contextual-ai', 'ContextualAI', { not: /\b(?:fp8|nvfp4)\b/ }),
+  releases('arc-institute', 'arcinstitute', { not: /dataset|replogle|\bsavanna\b/ }),
+  // fine-tunes of other labs' models stay out
+  releases('qihoo-360', 'qihoo360', { not: /\bflux\b/ }),
 ];

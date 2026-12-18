@@ -19,6 +19,7 @@ test('model releases, with the weights of the model named', () => {
   assert.equal(of('anthropic-changelog', 'Claude Opus 5.5', '', ['generally available']), 'model ga closed');
   assert.equal(of('alibaba-qwen', 'Qwen-Image-2.1: Compact Image Creation', 'We are excited to open-source Qwen-Image-2.1.'), 'model - open');
   assert.equal(of('meta-hub-meta-models', 'Muse Glimmer 30B weights on Hugging Face'), 'model - open');
+  assert.equal(of('mistral-news', 'Mistral 5. Nano and Flash'), 'model - open');
 });
 
 test('news about a released model is not a release', () => {

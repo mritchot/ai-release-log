@@ -169,6 +169,14 @@ const ALL: readonly Lab[] = [
   { id: 'mixedbread', name: 'Mixedbread', country: 'US', homepage: 'https://www.mixedbread.com/', news: 'https://www.mixedbread.com/blog', openness: 'both', focus: 'Embedding, reranking and search models' },
   { id: 'decart', name: 'Decart', country: 'US', homepage: 'https://decart.ai', news: 'https://docs.platform.decart.ai/changelog', openness: 'both', focus: 'Realtime video models, Lucy and Oasis' },
   { id: 'world-labs', name: 'World Labs', country: 'US', homepage: 'https://www.worldlabs.ai/', news: 'https://www.worldlabs.ai/blog', openness: 'closed', focus: 'World models (Marble, Atlas)' },
+  { id: 'superwhisper', name: 'Superwhisper', country: '', homepage: 'https://superwhisper.com/', news: 'https://superwhisper.com/blog', openness: 'both', focus: 'S1 and S2 dictation models and the Superwhisper app' },
+  { id: 'jina-ai', name: 'Jina AI (Elastic)', country: 'DE', homepage: 'https://jina.ai/', news: 'https://jina.ai/news', openness: 'open', focus: 'Embedding, reranking and small search models' },
+  { id: 'together-ai', name: 'Together AI', country: 'US', homepage: 'https://www.together.ai/', news: 'https://www.together.ai/blog', openness: 'open', focus: 'Research models from an inference cloud' },
+  { id: 'answer-ai', name: 'Answer.AI', country: 'US', homepage: 'https://www.answer.ai/', news: 'https://www.answer.ai/', openness: 'open', focus: 'ModernBERT and ColBERT retrieval models' },
+  { id: 'essential-ai', name: 'Essential AI', country: 'US', homepage: 'https://www.essential.ai/', news: 'https://www.essential.ai/research', openness: 'open', focus: 'Rnj open language models' },
+  { id: 'contextual-ai', name: 'Contextual AI', country: 'US', homepage: 'https://contextual.ai/', news: 'https://contextual.ai/blog', openness: 'both', focus: 'Reranking models and an enterprise RAG platform' },
+  { id: 'arc-institute', name: 'Arc Institute', country: 'US', homepage: 'https://arcinstitute.org/', news: 'https://arcinstitute.org/news', openness: 'open', focus: 'Evo and other biology models' },
+  { id: 'qihoo-360', name: '360 (Zhinao)', country: 'CN', homepage: 'https://ai.360.cn/', news: '', openness: 'both', focus: 'Zhinao language and image models' },
 ];
 
 const order = Object.keys(FRONTIER);

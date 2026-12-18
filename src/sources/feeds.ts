@@ -97,7 +97,8 @@ const SARASHINA =
 
 export const FEEDS: readonly Source[] = [
   // Snowflake's feed is mostly product marketing; its AI research posts name Arctic
-  { id: 'snowflake-blog', lab: 'snowflake', name: 'Arctic research posts', url: 'https://www.snowflake.com/feed/', page: 'https://www.snowflake.com/en/engineering-blog/', parse: parseFeed, type: 'research', hosts: ['snowflake.com'], keep: (i) => /\barctic\b|\bswiftkv\b|\bai research\b/i.test(`${i.title} ${i.summary}`) },
+  // the feed redirects to Snowflake's own Adobe Experience Manager host
+  { id: 'snowflake-blog', lab: 'snowflake', name: 'Arctic research posts', url: 'https://www.snowflake.com/feed/', page: 'https://www.snowflake.com/en/engineering-blog/', parse: parseFeed, type: 'research', hosts: ['snowflake.com', 'publish-p57963-e462109.adobeaemcloud.com'], keep: (i) => /\barctic\b|\bswiftkv\b|\bai research\b/i.test(`${i.title} ${i.summary}`) },
   // Frontier labs
   {
     id: 'anthropic-articles', lab: 'anthropic', name: 'Claude articles, launches', url: 'https://claude.com/resources/articles/rss.xml', page: 'https://claude.com/resources/articles', parse: parseFeed, type: 'product', hosts: ['claude.com'], describe: true,
@@ -166,6 +167,7 @@ export const FEEDS: readonly Source[] = [
     keep: (i) => hasTag(i, 'research', 'company') && !/\bgrok\b|\bmalicious\b|\beconomics\b|\bcertification\b|^how we\b/i.test(i.title),
   },
   { id: 'cursor-changelog', lab: 'cursor', name: 'Changelog', url: 'https://cursor.com/changelog/rss.xml', page: 'https://cursor.com/changelog', parse: parseFeed, type: 'product', hosts: ['cursor.com'] },
+  { id: 'superwhisper-blog', lab: 'superwhisper', name: 'Blog', url: 'https://superwhisper.com/blog/feed.xml', page: 'https://superwhisper.com/blog', parse: parseFeed, type: 'product', hosts: ['superwhisper.com'] },
   {
     id: 'suno-blog', lab: 'suno', name: 'Blog', url: 'https://suno.com/blog/rss.xml', page: 'https://suno.com/blog', parse: tagged([/^(?:introducing )?v\d/i, 'model'], [/./, 'product']), type: 'product', hosts: ['suno.com'],
     keep: (i) => hasTag(i, 'product updates', 'announcements', 'partnerships') && !/\bholiday\b/i.test(i.title),

@@ -114,6 +114,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
   ],
   mistral: [
     ['mistral-large', 'Mistral Large', 'text', /\bmistral large\b|\ble chonk\b/i],
+    ['mistral-5', 'Mistral 5', 'text', /\bmistral 5\b|\bnemochonks?\b/i],
     ['mistral-small', 'Mistral Small/Medium', 'text', /\bmistral (?:small|medium)\b/i],
     ['voxtral', 'Voxtral', 'audio', /\bvoxtral\b/i],
     ['mistral-ocr', 'Mistral OCR', 'text', /\b(?:mistral )?ocr \d|\bmistral ocr\b/i],
@@ -576,6 +577,13 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
   ],
   cursor: [
     ['composer', 'Composer', 'text', /\bcomposer \d/i],
+  ],
+  superwhisper: [
+    ['superwhisper-s', 'Superwhisper S', 'audio', /\bs[12](?:[- ](?:voice|language|mini|bonk))?\b/i],
+  ],
+  'jina-ai': [
+    ['jina-embeddings', 'Jina Embeddings', 'other', /\bjina[- ]embeddings?\b/i],
+    ['jina-reranker', 'Jina Reranker', 'other', /\bjina[- ]reranker\b/i],
   ],
   'voyage-ai': [
     ['voyage', 'Voyage', 'other', /\bvoyage-[a-z\d]+-?\d*/i],

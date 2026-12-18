@@ -17,6 +17,9 @@ for (const s of SOURCES.filter((x) => ids.length === 0 || ids.some((i) => x.id.i
   try {
     let res = await fetch(s.url, { ...(s.post ? { method: 'POST', body: s.post } : {}), headers: { ...ua, ...(s.post ? { 'content-type': 'application/json' } : {}) }, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // the collector refuses a redirect to a host the source does not list
+    const to = new URL(res.url).hostname;
+    if (to !== new URL(s.url).hostname && !s.hosts.some((h) => to === h || to.endsWith(`.${h}`))) throw new Error(`redirected to ${to}`);
     let body = await res.text();
     if (s.follow) {
       const next = s.follow(body);
