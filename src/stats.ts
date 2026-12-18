@@ -304,7 +304,7 @@ export async function weeklyReport(db: D1Database, states: Map<string, SourceSta
       down.length === 0 ? 'Every source is working.' : `Failing for more than a day (${down.length}):`,
       ...down.map(line),
       '',
-      `Stats: ${site}/stats/`,
+      `Stats: ${site.replace('://', '://stats.')}/`,
       `Sources: ${site}/labs/`,
     ].join('\n'),
   };

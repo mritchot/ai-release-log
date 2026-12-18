@@ -120,6 +120,19 @@ async function countFeed(request: Request, env: Env, path: string, now: number):
   await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
 }
 
+/** stats.aireleaselog.com: the author's stats page, behind Access. Nothing
+ *  on this host is counted or indexed. */
+async function statsHost(request: Request, env: Env, url: URL, site: string): Promise<Response> {
+  const headers = { ...SECURITY, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex' };
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
+  if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+  const html = { ...headers, 'content-type': 'text/html; charset=utf-8' };
+  // the numbers are the author's: Access lets only the author through
+  if (url.pathname !== '/' || !(await verifyAccess(request, env))) return new Response(request.method === 'HEAD' ? null : renderNotFound(site), { status: 404, headers: html });
+  const now = Math.floor(Date.now() / 1000);
+  return new Response(request.method === 'HEAD' ? null : renderStats(await statsData(env.DB, now), now, site), { headers: html });
+}
+
 function respond(request: Request, body: string, type: string, maxAge: number, status = 200): Response {
   const etag = `W/"${hash(body)}"`;
   const headers = { ...SECURITY, 'content-type': `${type}; charset=utf-8`, 'cache-control': `public, max-age=${maxAge}`, etag };
@@ -132,6 +145,9 @@ function respond(request: Request, body: string, type: string, maxAge: number, s
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
+    const site = env.SITE_URL.replace(/\/$/, '');
+    if (url.hostname.startsWith('www.')) return Response.redirect(`${site}${url.pathname}${url.search}`, 301);
+    if (url.hostname.startsWith('stats.')) return statsHost(request, env, url, site);
     if (request.method === 'POST' && url.pathname === '/hit') {
       // the body must be read before the answer goes out
       const body = (await request.text()).slice(0, 4096);
@@ -191,14 +207,8 @@ export default {
       case '/labs':
       case '/feeds':
         return Response.redirect(`${url.origin}${url.pathname}/`, 301);
-      case '/stats/': {
-        // the numbers are the author's: Access lets only the author through
-        if (!(await verifyAccess(request, env))) return respond(request, renderNotFound(), 'text/html', 0, 404);
-        const html = renderStats(await statsData(env.DB, now), now);
-        return new Response(request.method === 'HEAD' ? null : html, { headers: { ...SECURITY, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' } });
-      }
       case '/robots.txt':
-        return respond(request, 'User-agent: *\nDisallow: /stats/\n', 'text/plain', 3600);
+        return respond(request, 'User-agent: *\nAllow: /\n', 'text/plain', 3600);
       default:
         return respond(request, renderNotFound(), 'text/html', 60, 404);
     }

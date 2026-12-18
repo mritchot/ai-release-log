@@ -79,7 +79,7 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.match(mail.text, /Feed subscribers on 2026-12-16: 14 \(RSS 12, Atom 2\)\./);
   assert.match(mail.text, /- Feedly: 12/);
   assert.match(mail.text, /Every source is working\./);
-  assert.match(mail.text, /Stats: https:\/\/x\.test\/stats\//);
+  assert.match(mail.text, /Stats: https:\/\/stats\.x\.test\//);
 });
 
 test('a source is named in the alert once, the day after it breaks', () => {

@@ -5,16 +5,23 @@
   // Fonts, CSS, scripts and the favicon; the Worker answers every other path.
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "compatibility_date": "2026-07-08",
-  // Prototype: no route and no public hostname until launch.
+  // The site, its stats page (behind Cloudflare Access) and www, which
+  // redirects to the site.
   "workers_dev": false,
   "preview_urls": false,
+  "routes": [
+    { "pattern": "aireleaselog.com", "custom_domain": true },
+    { "pattern": "www.aireleaselog.com", "custom_domain": true },
+    { "pattern": "stats.aireleaselog.com", "custom_domain": true }
+  ],
   "vars": {
-    // Absolute links in the feeds. Set to https://aireleaselog.com before deploying.
-    "SITE_URL": "http://localhost:8790",
+    // Absolute links in the feeds and the mail. `.dev.vars` sets
+    // http://localhost:8790 for local development.
+    "SITE_URL": "https://aireleaselog.com",
     // Alerts and the weekly report. The sender's domain needs Email Routing;
     // ALERT_TO and VISITOR_SALT are secrets (`wrangler secret put`).
     "EMAIL_FROM": "alerts@aireleaselog.com",
-    // The Access application on aireleaselog.com/stats/. Until both are set,
+    // The Access application on stats.aireleaselog.com. Until both are set,
     // the stats page answers 404.
     "ACCESS_TEAM_DOMAIN": "cool-mode-a9c1.cloudflareaccess.com",
     "ACCESS_AUD": "REPLACE-with-the-Application-Audience-tag"

@@ -3,7 +3,7 @@
    nothing else; sets no cookie and stores nothing. */
 (function () {
   'use strict';
-  if (navigator.webdriver) return;
+  if (navigator.webdriver || location.hostname.indexOf('stats.') === 0) return;
   var events = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart'];
   function send(e) {
     if (!e.isTrusted) return;

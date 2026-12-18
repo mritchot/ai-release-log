@@ -55,9 +55,11 @@ interface Shell {
   feedQuery?: string;
   main: string;
   noindex?: boolean;
+  /** Origin for the site's own links, on a page served from another host. */
+  site?: string;
 }
 
-function shell({ path, title, description, feedQuery = '', main, noindex }: Shell): string {
+function shell({ path, title, description, feedQuery = '', main, noindex, site = '' }: Shell): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -67,8 +69,8 @@ function shell({ path, title, description, feedQuery = '', main, noindex }: Shel
 <script src="/theme.js"></script>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="description" content="${esc(description)}">
-${noindex ? '<meta name="robots" content="noindex">\n' : ''}<link rel="alternate" type="application/rss+xml" title="${SITE_NAME} (RSS)" href="/feed.xml${esc(feedQuery)}">
-<link rel="alternate" type="application/atom+xml" title="${SITE_NAME} (Atom)" href="/atom.xml${esc(feedQuery)}">
+${noindex ? '<meta name="robots" content="noindex">\n' : ''}<link rel="alternate" type="application/rss+xml" title="${SITE_NAME} (RSS)" href="${site}/feed.xml${esc(feedQuery)}">
+<link rel="alternate" type="application/atom+xml" title="${SITE_NAME} (Atom)" href="${site}/atom.xml${esc(feedQuery)}">
 <link rel="preload" href="/fonts/newsreader-latin-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/hanken-grotesk-latin-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/tokens.css">
@@ -80,9 +82,9 @@ ${noindex ? '<meta name="robots" content="noindex">\n' : ''}<link rel="alternate
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-head">
   <div class="frame">
-    <a class="home" href="/"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path class="logo-fill" d="M3 3h16v16H3z"/><path class="logo-line" d="M14.5 22.5v5h13v-13h-5"/></svg>${SITE_NAME}</a>
+    <a class="home" href="${site}/"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path class="logo-fill" d="M3 3h16v16H3z"/><path class="logo-line" d="M14.5 22.5v5h13v-13h-5"/></svg>${SITE_NAME}</a>
     <nav aria-label="Site"><ul class="sections">
-${NAV.map((n) => `      <li><a href="${n.href}"${n.href === path ? ' aria-current="page"' : ''}>${n.label}</a></li>`).join('\n')}
+${NAV.map((n) => `      <li><a href="${site}${n.href}"${n.href === path ? ' aria-current="page"' : ''}>${n.label}</a></li>`).join('\n')}
     </ul></nav>
   </div>
 </header>
@@ -94,7 +96,7 @@ ${main}
 <footer class="site-foot">
   <div class="frame">
     <ul>
-      <li><a href="/feeds/">Feeds</a></li>
+      <li><a href="${site}/feeds/">Feeds</a></li>
     </ul>
     <div class="foot-end">
     <a href="https://ritchot.me/" ${ext}>Made by Michael Ritchot</a>
@@ -568,7 +570,7 @@ ${mail('lab or source', 'Email a suggestion')}</section>
 }
 
 /** The author's stats page: visitors and feed subscribers. Behind Access. */
-export function renderStats(s: Stats, now: number): string {
+export function renderStats(s: Stats, now: number, site: string): string {
   const top = Math.max(1, ...s.days.map((d) => d.visitors));
   const bars = s.days
     .map((d, i) => {
@@ -583,6 +585,7 @@ export function renderStats(s: Stats, now: number): string {
     title: `Stats · ${SITE_NAME}`,
     description: 'Visitors and feed subscribers.',
     noindex: true,
+    site,
     main: `<div class="lead"><div><h1>Stats</h1><p class="lede">${esc(longDay(now))}, ${esc(clock(now))}</p></div></div>
 <div class="body">
 <section class="group"><h2>Visitors</h2>
@@ -595,12 +598,13 @@ ${sub.apps.length > 0 ? `<ul class="tally">${sub.apps.map((a) => `<li><span>${es
   });
 }
 
-export function renderNotFound(): string {
+export function renderNotFound(site = ''): string {
   return shell({
     path: null,
     title: `Not found · ${SITE_NAME}`,
     description: 'Page not found.',
     noindex: true,
-    main: `<div class="lead"><div><h1>Not found</h1><p class="lede">There is no page at this address. <a href="/">Go to the changelog</a>.</p></div></div>`,
+    site,
+    main: `<div class="lead"><div><h1>Not found</h1><p class="lede">There is no page at this address. <a href="${site}/">Go to the changelog</a>.</p></div></div>`,
   });
 }
