@@ -16,3 +16,6 @@ handoff_*.md
 .claude/
 
 .DS_Store
+
+# screenshots
+/*.png
