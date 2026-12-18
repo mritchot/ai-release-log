@@ -307,6 +307,17 @@ const DAY = 86400;
 const HUB = / weights on Hugging Face$/;
 
 /** Words that turn a model's name into another model's name. */
+/** Names a lab uploads under while it announces another. */
+const ALIAS: readonly (readonly [RegExp, string])[] = [[/^NemoChonk\b/i, 'Mistral 5']];
+const aliased = (label: string): string => ALIAS.reduce((l, [re, to]) => l.replace(re, to), label);
+/** "Mistral 5 Nano and Flash" also names "Mistral 5 Flash". */
+const both = (text: string): string[] => {
+  const m = /^(.*?) (\S+) and (\S+)$/.exec(text);
+  return m ? [text, `${m[1]} ${m[3]}`] : [text];
+};
+/** A name without the stage its upload carries: "X Preview" is X. */
+const unstaged = (name: string): string => name.replace(/ (?:preview|beta|experimental)$/, '');
+
 const SIBLING = /^(?:flash|max|plus|turbo|pro|lite|mini|nano|ultra|omni|realtime|live|tts|asr|coder|code|vl|image|video|audio|embedding|livetranslate|character|highspeed|preview|next|math|ocr|vision|small|large|open|\d+)$/;
 
 /** Whether the text names this model and not a sibling of it. */
@@ -425,13 +436,13 @@ export function resolve(entries: readonly Entry[]): Entry[] {
   const drop = new Set<string>();
   const change = new Map<string, Partial<Entry>>();
   for (const list of byLab.values()) {
-    const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: e.title.replace(HUB, ''), full: key(familyOf(e.title.replace(HUB, '').replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
+    const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
     const models = list.filter((e) => !HUB.test(e.title)).map((e) => ({ e, text: key(e.title), about: subject(e.title) }));
     for (const u of uploads) {
       const found = models.filter((m) => {
         // a post filed as product news is the release when its title is only
         // the model's name: "Introducing Timestral"
-        if (m.e.type === 'model') return names(m.text, u.full) || names(m.text, u.name) || sameModel(m.e.title, u.label);
+        if (m.e.type === 'model') return both(m.text).some((t) => names(t, u.full) || names(t, u.name) || names(t, unstaged(u.name))) || sameModel(m.e.title, u.label);
         return (m.e.type === 'product' || m.e.type === 'research' || m.e.type === 'safety') && m.about === unversioned(u.name, m.about);
       });
       // "LFM2.5-2.6B" is the post about that size, when there is one

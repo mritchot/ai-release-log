@@ -149,6 +149,13 @@ test('an upload matches a post that is filed as product news', () => {
   }
 });
 
+test('uploads under another name and with a stage merge into the post that names them', () => {
+  const hub = (title) => entry({ lab: 'mistral', source: 'mistral-hub-mistralai', type: 'model', weights: 'open', stage: 'preview', title: `${title} weights on Hugging Face`, published: NOW - 7 * 3600 });
+  const post = entry({ lab: 'mistral', source: 'mistral-news', type: 'model', title: 'Mistral 5. Nano and Flash', published: NOW });
+  const r = resolve([post, hub('NemoChonk Nano 95B A7B Preview'), hub('NemoChonk Flash 422B A24B Preview')]);
+  assert.deepEqual(r.map((e) => [e.title, e.weights]), [['Mistral 5. Nano and Flash', 'open']]);
+});
+
 test('search: former names, quotation marks, half a character at the cut', () => {
   const list = [entry({ id: 'g', lab: 'zai', title: 'GLM-9' }), entry({ id: 'c', title: 'Claude Code in the code editor' })];
   assert.deepEqual(applyFilters(list, filters('q=zhipu'), NOW).map((e) => e.id), ['g']);
