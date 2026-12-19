@@ -4,6 +4,6 @@ import { registerHooks } from 'node:module';
 
 const RUNTIME = {
   'cloudflare:workers': 'export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
-  'cloudflare:email': 'export class EmailMessage {}',
+  'cloudflare:email': 'export class EmailMessage { constructor(from, to, raw) { this.from = from; this.to = to; this.raw = raw; } }',
 };
 registerHooks({ resolve: (specifier, context, next) => (specifier in RUNTIME ? { url: `data:text/javascript,${encodeURIComponent(RUNTIME[specifier])}`, shortCircuit: true } : next(specifier, context)) });

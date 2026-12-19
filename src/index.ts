@@ -82,13 +82,25 @@ const lastCheck = (states: Map<string, SourceState>): number | null => Math.max(
  *  report and pruning of old visits. 01:00 UTC is 09:00 in Singapore. */
 const DAILY = '0 1 * * *';
 
+/** One step of the daily run. A failure is logged and the next step runs. */
+async function step(name: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    console.error(`daily ${name}`, err);
+  }
+}
+
 async function daily(env: Env, now: number): Promise<void> {
-  const states = await loadStates(env.DB);
   const site = env.SITE_URL.replace(/\/$/, '');
-  const alert = sourceAlert(states, now, site);
-  if (alert) await send(env, alert, new Date(now * 1000));
-  if (new Date(now * 1000).getUTCDay() === 4) await send(env, await weeklyReport(env.DB, states, now, site), new Date(now * 1000));
-  await prune(env.DB, now);
+  const at = new Date(now * 1000);
+  await step('prune', () => prune(env.DB, now));
+  const states = loadStates(env.DB);
+  await step('alert', async () => {
+    const alert = sourceAlert(await states, now, site);
+    if (alert) await send(env, alert, at);
+  });
+  if (at.getUTCDay() === 4) await step('report', async () => send(env, await weeklyReport(env.DB, await states, now, site), at));
 }
 
 const countryOf = (request: Request): string | null => {
