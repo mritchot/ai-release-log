@@ -50,11 +50,15 @@ export function drop(text: string, open: RegExp, close: RegExp, by = ''): string
   return out + text.slice(at);
 }
 
-/** What `/open([\s\S]*?)close/g` finds, read in one pass: each match of
- *  `open` that `close` follows, with the text between. The pattern itself
- *  rescans the rest of the page for every opener that never closes; here the
- *  search for `close` is remembered, so a broken page cannot make this slow.
- *  An opener for which `alone` is true needs no close and has no text. */
+/** Each match of `open` that `close` follows, with the text between, read in
+ *  one pass. This is what `/open([\s\S]*?)close/g` finds when `open` can
+ *  match only one way at a given place. When it can match more than one way,
+ *  the pattern tries the other ways if no close follows the first; this takes
+ *  the first match of `open` and moves on. The pattern also rescans the rest
+ *  of the page for every opener that never closes; here the search for
+ *  `close` is remembered, so the cost of a broken page rests on `open` and
+ *  `close` alone. An opener for which `alone` is true needs no close and has
+ *  no text. */
 export function enclosed(text: string, open: RegExp, close: RegExp, alone: (m: RegExpExecArray) => boolean = () => false): [RegExpExecArray, string | undefined][] {
   const from = new RegExp(open.source, `${open.flags.replace('g', '')}g`);
   const to = new RegExp(close.source, `${close.flags.replace('g', '')}g`);

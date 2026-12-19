@@ -68,7 +68,7 @@ const OPENAI_STORY = /^(?!.*\bOpenAI (?:and|expands|extends|acquires|joins)\b)\S
 
 function openaiAlignment(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const [m, inner = ''] of enclosed(drop(body, /<script\b/, /<\/script>/), /<a [^<>]*href="(\/safety-alignment\/[^"/]+\/)"[^<>]*>/, /<\/a>/)) {
+  for (const [m, inner = ''] of enclosed(drop(body, /<script\b/, /<\/script>/), /<a (?=[^<>]*href="(\/safety-alignment\/[^"/]+\/)")[^<>]*>/, /<\/a>/)) {
     const date = /<time dateTime="(\d{4}-\d\d-\d\d)/i.exec(inner)?.[1] ?? '';
     const texts = [...drop(inner, /<time/i, /<\/time>/i).matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
     out.push(item({ url: m[1] ?? '', title: texts[0] ?? '', date, summary: texts[1] ?? '' }, source.url));
@@ -140,7 +140,7 @@ export function datedBlocks(body: string, source: Pick<Source, 'url'>): RawItem[
 
 function minimaxModels(body: string, source: Pick<Source, 'url'>): RawItem[] {
   return present(
-    [...body.matchAll(/^#### (.+)\n\n> \[card\] \[([^\]]+)\]\(([^)]+)\)\n>\n((?:> ?.*\n?)+)/gm)].map((m) =>
+    [...body.matchAll(/^#### (.+)\n\n> \[card\] \[([^\]]+)\]\(([^)\n]+)\)\n>\n((?:> ?.*\n?)+)/gm)].map((m) =>
       item({ url: m[3] ?? '', title: m[2] ?? '', date: m[1] ?? '', summary: plainMarkdown((m[4] ?? '').replace(/^> ?/gm, '')) }, source.url),
     ),
   );
@@ -155,14 +155,14 @@ function texts(html: string): string[] {
 export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const html = drop(body, /<!--/, /-->/);
   const out: (RawItem | null)[] = [];
-  for (const [m, row = ''] of enclosed(html, /<a data-track="news\.previous"[^<>]*href="(\/news\/[^"]+)"[^<>]*>/, /<\/a>/)) {
+  for (const [m, row = ''] of enclosed(html, /<a data-track="news\.previous"(?=[^<>]*href="(\/news\/[^"]+)")[^<>]*>/, /<\/a>/)) {
     out.push(
       item(
         {
           url: m[1] ?? '',
-          title: enclosed(row, /text-pretty[^"]*">/, /<\/span>/)[0]?.[1] ?? '',
+          title: enclosed(row, /text-pretty(?:(?!text-pretty)[^"])*">/, /<\/span>/)[0]?.[1] ?? '',
           date: /<time dateTime="([\d-]+)"/i.exec(row)?.[1] ?? '',
-          tags: [plain(/md:pr-4">([^<]+)</.exec(row)?.[1] ?? '').toLowerCase()].filter(Boolean),
+          tags: [plain(/md:pr-4">((?:(?!md:pr-4">)[^<])+)</.exec(row)?.[1] ?? '').toLowerCase()].filter(Boolean),
         },
         source.url,
       ),
@@ -172,7 +172,7 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
   const times = /<time dateTime="([\d-]+)"/gi;
   let time = times.exec(html);
   let before = '';
-  for (const [m, card = ''] of enclosed(html, /<a data-track="news\.(?!previous)[a-z]+"[^<>]*href="(\/news\/[^"]+)"[^<>]*>/, /<\/a>/)) {
+  for (const [m, card = ''] of enclosed(html, /<a data-track="news\.(?!previous)[a-z]+"(?=[^<>]*href="(\/news\/[^"]+)")[^<>]*>/, /<\/a>/)) {
     for (; time && time.index + time[0].length <= m.index; time = times.exec(html)) before = time[1] ?? '';
     const own = /<time dateTime="([\d-]+)"/i.exec(card)?.[1];
     out.push(item({ url: m[1] ?? '', title: enclosed(card, /sr-only">: /, /<\/span>/)[0]?.[1] ?? '', date: own ?? before }, source.url));
@@ -182,7 +182,7 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
 
 export function grokNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const [m, inner = ''] of enclosed(body, /<a data-track="news\.(list|card|featured)\.[^"]*"[^<>]*? href="([^"]+)"[^<>]*>/, /<\/a>/)) {
+  for (const [m, inner = ''] of enclosed(body, /<a data-track="news\.(list|card|featured)\.[^"]*"(?=[^<>]*? href="([^"]+)")[^<>]*>/, /<\/a>/)) {
     const t = texts(`>${inner}<`);
     const at = t.findIndex((x) => /^\d{1,2} [A-Z][a-z]{2} 20\d\d$/.test(x));
     if (at < 0) continue;
@@ -203,7 +203,7 @@ export function grokNotes(body: string, source: Pick<Source, 'url'>): RawItem[] 
   let month = 12;
   let day = '';
   const token =
-    /<h2 id="[^"]+"[^<>]*>([\s\S]{0,2000}?)<\/h2>|<div class="relative">([A-Z][a-z]+ \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^<>]*>([\s\S]{0,2000}?)<\/h3>(?:\s|<\/span>)*(?:<p[^<>]*>([\s\S]{0,20000}?)<\/p>)?/g;
+    /<h2 id="[^"]+"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h2>|<div class="relative">([A-Z][a-z]+ \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h3>(?:\s|<\/span>)*(?:<p[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,20000}?)<\/p>)?/g;
   for (const m of body.matchAll(token)) {
     if (m[1] !== undefined) {
       const head = /^([A-Z][a-z]+)(?: (\d{4}))?/.exec(plain(m[1]));
@@ -227,7 +227,7 @@ function metaResearch(body: string, source: Pick<Source, 'url'>): RawItem[] {
     parsePattern(
       card.slice(-12_000),
       source.url,
-      /<a [^<>]*href="(?<url>\/blog\/[^"]+)"[^<>]*><div class="[^"]*metadata"><time dateTime="(?<date>\d{4}-\d\d-\d\d)">[^<]*<\/time>[\s\S]*?<h[23][^<>]*>(?<title>[\s\S]*?)<\/h[23]>(?:<p[^<>]*>(?<summary>[\s\S]*?)<\/p>)?/g,
+      /<a (?=[^<>]*href="(?<url>\/blog\/[^"]+)")[^<>]*><div class="[^"]*metadata"><time dateTime="(?<date>\d{4}-\d\d-\d\d)">[^<]*<\/time>(?:(?!<h[23])[\s\S])*<h[23][^<>]*>(?<title>(?:(?!<h[23])[\s\S])*?)<\/h[23]>(?:<p[^<>]*>(?<summary>(?:(?!<h[23])[\s\S])*?)<\/p>)?/g,
     ),
   );
 }
@@ -270,7 +270,7 @@ const kimiList = (dateKey: string) => (body: string): RawItem[] =>
   parsePattern(
     flight(body),
     'https://www.kimi.com/',
-    new RegExp(`\\{"id":"[^"]+","title":"(?<title>[^"]+)","description":"(?<summary>(?:[^"\\\\]|\\\\.)*)"[^{}]*?"href":"(?<url>[^"]+)"[^{}]*?"${dateKey}":"(?<date>\\d{4}-\\d\\d-\\d\\d)"`, 'g'),
+    new RegExp(`\\{"id":"[^"]+","title":"(?<title>[^"]+)","description":"(?<summary>(?:[^"\\\\]|\\\\.)*)"(?:(?!"href":")[^{}])*?"href":"(?<url>[^"]+)"[^{}]*?"${dateKey}":"(?<date>\\d{4}-\\d\\d-\\d\\d)"`, 'g'),
     { json: true },
   );
 
@@ -296,7 +296,7 @@ function zhipu(body: string): RawItem[] {
 
 function minimaxInvestor(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const [m, card = ''] of enclosed(body, /<a [^<>]*aria-label="([^"]+)"[^<>]*href="(https:\/\/www\.minimax\.io\/(?:blog|news)\/[^"]+)"><article/, /<\/article>/)) {
+  for (const [m, card = ''] of enclosed(body, /<a (?=[^<>]*aria-label="([^"]+)")[^<>]*href="(https:\/\/www\.minimax\.io\/(?:blog|news)\/[^"]+)"><article/, /<\/article>/)) {
     out.push(
       item(
         {
