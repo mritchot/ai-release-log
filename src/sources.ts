@@ -70,7 +70,7 @@ function openaiAlignment(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
   for (const [m, inner = ''] of enclosed(drop(body, /<script\b/, /<\/script>/), /<a [^<>]*href="(\/safety-alignment\/[^"/]+\/)"[^<>]*>/, /<\/a>/)) {
     const date = /<time dateTime="(\d{4}-\d\d-\d\d)/i.exec(inner)?.[1] ?? '';
-    const texts = [...inner.replace(/<time[\s\S]*?<\/time>/gi, '').matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
+    const texts = [...drop(inner, /<time/i, /<\/time>/i).matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
     out.push(item({ url: m[1] ?? '', title: texts[0] ?? '', date, summary: texts[1] ?? '' }, source.url));
   }
   return present(out);
@@ -160,7 +160,7 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
       item(
         {
           url: m[1] ?? '',
-          title: /text-pretty[^"]*">([\s\S]*?)<\/span>/.exec(row)?.[1] ?? '',
+          title: enclosed(row, /text-pretty[^"]*">/, /<\/span>/)[0]?.[1] ?? '',
           date: /<time dateTime="([\d-]+)"/i.exec(row)?.[1] ?? '',
           tags: [plain(/md:pr-4">([^<]+)</.exec(row)?.[1] ?? '').toLowerCase()].filter(Boolean),
         },
@@ -169,10 +169,13 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
     );
   }
   // the newest posts are cards, each dated by the time element before it
+  const times = /<time dateTime="([\d-]+)"/gi;
+  let time = times.exec(html);
+  let before = '';
   for (const [m, card = ''] of enclosed(html, /<a data-track="news\.(?!previous)[a-z]+"[^<>]*href="(\/news\/[^"]+)"[^<>]*>/, /<\/a>/)) {
-    const before = [...html.slice(0, m.index).matchAll(/<time dateTime="([\d-]+)"/gi)].at(-1)?.[1] ?? '';
+    for (; time && time.index + time[0].length <= m.index; time = times.exec(html)) before = time[1] ?? '';
     const own = /<time dateTime="([\d-]+)"/i.exec(card)?.[1];
-    out.push(item({ url: m[1] ?? '', title: /sr-only">: ([\s\S]*?)<\/span>/.exec(card)?.[1] ?? '', date: own ?? before }, source.url));
+    out.push(item({ url: m[1] ?? '', title: enclosed(card, /sr-only">: /, /<\/span>/)[0]?.[1] ?? '', date: own ?? before }, source.url));
   }
   return present(out);
 }
@@ -248,7 +251,7 @@ function geminiApp(body: string, source: Pick<Source, 'url'>): RawItem[] {
     const date = /^(\d{4}\.\d\d\.\d\d)/.exec(card)?.[1] ?? '';
     for (const f of card.split(/<h3 class="_featureTitle[^"]*">/).slice(1)) {
       const title = plain(f.split('</h3>')[0] ?? '');
-      out.push(item({ url: textAt(source.url, title), key: slug(`${date} ${title}`), title, date, summary: /<b>What:<\/b>([\s\S]*?)<\/p>/.exec(f)?.[1] ?? '' }, source.url));
+      out.push(item({ url: textAt(source.url, title), key: slug(`${date} ${title}`), title, date, summary: enclosed(f, /<b>What:<\/b>/, /<\/p>/)[0]?.[1] ?? '' }, source.url));
     }
   }
   return present(out);
@@ -300,7 +303,7 @@ function minimaxInvestor(body: string, source: Pick<Source, 'url'>): RawItem[] {
           url: m[2] ?? '',
           title: m[1] ?? '',
           date: plain(/<time[^<>]*>([^<]+)<\/time>/.exec(card)?.[1] ?? ''),
-          summary: /<p [^<>]*>([\s\S]*?)<\/p>/.exec(card)?.[1] ?? '',
+          summary: enclosed(card, /<p [^<>]*>/, /<\/p>/)[0]?.[1] ?? '',
           // the blog is technical; the rest is company news
           tags: />Blog<\/span>/.test(card) ? ['research'] : [],
         },

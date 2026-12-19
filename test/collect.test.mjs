@@ -95,21 +95,31 @@ test('redirects: followed on the same host, refused off it, off https, past five
   }
 });
 
-/** Milliseconds a source's parser takes over 20,000 openers that never close. */
-const unclosed = (id, opener) => {
+/** Milliseconds a source's parser takes over 20,000 openers that never
+ *  close, between `before` and `after` when they are given. */
+const unclosed = (id, opener, [before, after] = ['', '']) => {
   const s = SOURCES.find((x) => x.id === id);
   const began = performance.now();
-  s.parse(opener.repeat(20_000), s);
+  s.parse(before + opener.repeat(20_000) + after, s);
   return performance.now() - began;
 };
 
 test('OpenAI safety and alignment: 20,000 unclosed links are read in under a second', () => {
   assert.ok(unclosed('openai-alignment', '<a href="/safety-alignment/a/">') < 1000);
+  assert.ok(unclosed('openai-alignment', '<time dateTime="2026-12-01">', ['<a href="/safety-alignment/a/">', '</a>']) < 1000);
 });
 
 test('SpaceXSI news: 20,000 unclosed rows or cards are read in under a second', () => {
   assert.ok(unclosed('spacexsi-news', '<a data-track="news.previous" href="/news/a">') < 1000);
   assert.ok(unclosed('spacexsi-news', '<a data-track="news.card" href="/news/a">') < 1000);
+  assert.ok(unclosed('spacexsi-news', '<span class="text-pretty text-lg font-medium">A title that runs on for a while', ['<a data-track="news.previous" href="/news/a">', '</a>']) < 1000);
+  assert.ok(unclosed('spacexsi-news', '<span class="sr-only">: A title that runs on for a while, as titles do', ['<a data-track="news.card" href="/news/a">', '</a>']) < 1000);
+  // each card is dated by the time element before it, found without rereading the page
+  assert.ok(unclosed('spacexsi-news', '<time dateTime="2026-12-01"><a data-track="news.card" href="/news/a"></a>') < 1000);
+});
+
+test('Gemini app release notes: 20,000 unclosed summaries are read in under a second', () => {
+  assert.ok(unclosed('google-app', '<p><b>What:</b> A change described at some length', ['<h2 class="_releaseNoteCardTitle">2026.12.01<h3 class="_featureTitle">T</h3>', '']) < 1000);
 });
 
 test('Grok news: 20,000 unclosed links are read in under a second', () => {
@@ -118,6 +128,7 @@ test('Grok news: 20,000 unclosed links are read in under a second', () => {
 
 test('MiniMax news: 20,000 unclosed cards are read in under a second', () => {
   assert.ok(unclosed('minimax-news', '<a aria-label="A" href="https://www.minimax.io/news/a"><article>') < 1000);
+  assert.ok(unclosed('minimax-news', '<p class="summary">A summary that runs on for a while, as summaries do', ['<a aria-label="A" href="https://www.minimax.io/news/a"><article>', '</article>']) < 1000);
 });
 
 test('a reworded changelog line keeps its stored id', () => {
