@@ -61,6 +61,11 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(isFeedCrawler('curl/8.7.1'), true);
   assert.equal(subscribersOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 1,204 subscribers)'), 1204);
   assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
+  assert.equal(subscribersOf('NewsBlur Feed Fetcher - 22 subscribers - https://www.newsblur.com/site/1/x (Mozilla/5.0)'), 22);
+  assert.equal(subscribersOf('Mozilla/5.0 (compatible; Inoreader/1.0; +https://www.inoreader.com/feed-fetcher; 5 subscribers; )'), 5);
+  // only a known service's count is believed; any other reader counts once
+  assert.equal(subscribersOf('Anything/1 (9999999 subscribers)'), null);
+  assert.equal(subscribersOf('Mozilla/5.0 (compatible; Fake/1.0; 500 subscribers)'), null);
 });
 
 test('the rate limit counts an IPv4 address or an IPv6 /64, and lets everyone through without a binding', async () => {
