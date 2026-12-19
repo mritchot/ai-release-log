@@ -1,5 +1,7 @@
-/** The site's routes and the daily run, through the entry module. */
+/** The site's routes and the daily run, through the entry module, and the
+ *  static files served beside it. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { database } from './db.mjs';
 import './runtime.mjs';
@@ -46,4 +48,18 @@ test('the daily run prunes first, and a failed mail skips nothing after it', asy
   assert.equal(db.rows('SELECT count(*) AS n FROM views')[0].n, 0, 'old visits are pruned');
   assert.equal(errors.mock.callCount(), 1);
   assert.equal(errors.mock.calls[0].arguments[0], 'daily alert');
+});
+
+test('the favicon carries its light colors on the paths, so it draws right where its style is refused', () => {
+  const svg = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
+  const paths = [...svg.matchAll(/<path ([^>]*)\/>/g)].map((m) => Object.fromEntries([...(m[1] ?? '').matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v])));
+  assert.deepEqual(
+    paths.map(({ d, ...attributes }) => attributes),
+    [
+      { class: 'c', fill: '#1e1c19' },
+      { class: 'o', fill: 'none', stroke: '#2f5fb3', 'stroke-width': '3' },
+    ],
+  );
+  // the style block holds the dark colors only
+  assert.match(/<style>(.*)<\/style>/s.exec(svg)?.[1] ?? '', /^@media\(prefers-color-scheme:dark\)\{\.c\{fill:#e6e2d9\}\.o\{stroke:#78a0f0\}\}$/);
 });
