@@ -1525,9 +1525,12 @@ a[href^="mailto:"],
 }
 
 .days .bar.now {
-  fill: none;
+  fill: var(--ai);
+  fill-opacity: 0.4;
   stroke: var(--ai);
   stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  shape-rendering: crispEdges;
 }
 
 .days .base {
