@@ -95,6 +95,31 @@ test('redirects: followed on the same host, refused off it, off https, past five
   }
 });
 
+/** Milliseconds a source's parser takes over 20,000 openers that never close. */
+const unclosed = (id, opener) => {
+  const s = SOURCES.find((x) => x.id === id);
+  const began = performance.now();
+  s.parse(opener.repeat(20_000), s);
+  return performance.now() - began;
+};
+
+test('OpenAI safety and alignment: 20,000 unclosed links are read in under a second', () => {
+  assert.ok(unclosed('openai-alignment', '<a href="/safety-alignment/a/">') < 1000);
+});
+
+test('SpaceXSI news: 20,000 unclosed rows or cards are read in under a second', () => {
+  assert.ok(unclosed('spacexsi-news', '<a data-track="news.previous" href="/news/a">') < 1000);
+  assert.ok(unclosed('spacexsi-news', '<a data-track="news.card" href="/news/a">') < 1000);
+});
+
+test('Grok news: 20,000 unclosed links are read in under a second', () => {
+  assert.ok(unclosed('spacexsi-grok', '<a data-track="news.list.x" href="/news/a">') < 1000);
+});
+
+test('MiniMax news: 20,000 unclosed cards are read in under a second', () => {
+  assert.ok(unclosed('minimax-news', '<a aria-label="A" href="https://www.minimax.io/news/a"><article>') < 1000);
+});
+
 test('a reworded changelog line keeps its stored id', () => {
   const e = (id, title, published = NOW) => ({ id, title, published });
   const stored = [e('a', 'Added video input to the Responses API'), e('b', 'New billing page')];

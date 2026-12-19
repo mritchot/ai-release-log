@@ -9,7 +9,7 @@ import { HUBS } from './sources/hubs.ts';
 import { PAGES_A } from './sources/pages-a.ts';
 import { PAGES_B } from './sources/pages-b.ts';
 import type { RawItem, Source } from './types.ts';
-import { parseDate, plain, plainMarkdown, drop } from './util.ts';
+import { parseDate, plain, plainMarkdown, drop, enclosed } from './util.ts';
 
 export { firstSentence, mintlifyUpdates };
 
@@ -68,8 +68,7 @@ const OPENAI_STORY = /^(?!.*\bOpenAI (?:and|expands|extends|acquires|joins)\b)\S
 
 function openaiAlignment(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const m of drop(body, /<script\b/, /<\/script>/).matchAll(/<a [^<>]*href="(\/safety-alignment\/[^"/]+\/)"[^<>]*>([\s\S]*?)<\/a>/g)) {
-    const inner = m[2] ?? '';
+  for (const [m, inner = ''] of enclosed(drop(body, /<script\b/, /<\/script>/), /<a [^<>]*href="(\/safety-alignment\/[^"/]+\/)"[^<>]*>/, /<\/a>/)) {
     const date = /<time dateTime="(\d{4}-\d\d-\d\d)/i.exec(inner)?.[1] ?? '';
     const texts = [...inner.replace(/<time[\s\S]*?<\/time>/gi, '').matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
     out.push(item({ url: m[1] ?? '', title: texts[0] ?? '', date, summary: texts[1] ?? '' }, source.url));
@@ -156,8 +155,7 @@ function texts(html: string): string[] {
 export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const html = drop(body, /<!--/, /-->/);
   const out: (RawItem | null)[] = [];
-  for (const m of html.matchAll(/<a data-track="news\.previous"[^<>]*href="(\/news\/[^"]+)"[^<>]*>([\s\S]*?)<\/a>/g)) {
-    const row = m[2] ?? '';
+  for (const [m, row = ''] of enclosed(html, /<a data-track="news\.previous"[^<>]*href="(\/news\/[^"]+)"[^<>]*>/, /<\/a>/)) {
     out.push(
       item(
         {
@@ -171,18 +169,18 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
     );
   }
   // the newest posts are cards, each dated by the time element before it
-  for (const m of html.matchAll(/<a data-track="news\.(?!previous)[a-z]+"[^<>]*href="(\/news\/[^"]+)"[^<>]*>([\s\S]*?)<\/a>/g)) {
+  for (const [m, card = ''] of enclosed(html, /<a data-track="news\.(?!previous)[a-z]+"[^<>]*href="(\/news\/[^"]+)"[^<>]*>/, /<\/a>/)) {
     const before = [...html.slice(0, m.index).matchAll(/<time dateTime="([\d-]+)"/gi)].at(-1)?.[1] ?? '';
-    const own = /<time dateTime="([\d-]+)"/i.exec(m[2] ?? '')?.[1];
-    out.push(item({ url: m[1] ?? '', title: /sr-only">: ([\s\S]*?)<\/span>/.exec(m[2] ?? '')?.[1] ?? '', date: own ?? before }, source.url));
+    const own = /<time dateTime="([\d-]+)"/i.exec(card)?.[1];
+    out.push(item({ url: m[1] ?? '', title: /sr-only">: ([\s\S]*?)<\/span>/.exec(card)?.[1] ?? '', date: own ?? before }, source.url));
   }
   return present(out);
 }
 
 export function grokNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const m of body.matchAll(/<a data-track="news\.(list|card|featured)\.[^"]*"[^<>]*? href="([^"]+)"[^<>]*>([\s\S]*?)<\/a>/g)) {
-    const t = texts(`>${m[3] ?? ''}<`);
+  for (const [m, inner = ''] of enclosed(body, /<a data-track="news\.(list|card|featured)\.[^"]*"[^<>]*? href="([^"]+)"[^<>]*>/, /<\/a>/)) {
+    const t = texts(`>${inner}<`);
     const at = t.findIndex((x) => /^\d{1,2} [A-Z][a-z]{2} 20\d\d$/.test(x));
     if (at < 0) continue;
     const rest = t.filter((x, i) => i !== at && !/^(?:Read|read|\d+ min)$/.test(x));
@@ -295,8 +293,7 @@ function zhipu(body: string): RawItem[] {
 
 function minimaxInvestor(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const m of body.matchAll(/<a [^<>]*aria-label="([^"]+)"[^<>]*href="(https:\/\/www\.minimax\.io\/(?:blog|news)\/[^"]+)"><article([\s\S]*?)<\/article>/g)) {
-    const card = m[3] ?? '';
+  for (const [m, card = ''] of enclosed(body, /<a [^<>]*aria-label="([^"]+)"[^<>]*href="(https:\/\/www\.minimax\.io\/(?:blog|news)\/[^"]+)"><article/, /<\/article>/)) {
     out.push(
       item(
         {
