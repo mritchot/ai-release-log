@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accept, canonical, reworded, toEntry } from '../src/collect.ts';
+import { accept, canonical, get, reworded, toEntry } from '../src/collect.ts';
 import { datedBlocks, deepseekUpdates, firstSentence, googleChangelog, grokNotes, mintlifyUpdates, SOURCES } from '../src/sources.ts';
 
 const NOW = Date.UTC(2026, 11, 17) / 1000;
@@ -57,6 +57,42 @@ test('Grok release notes: the year comes from the headings', () => {
   const items = grokNotes(html, { url: 'https://docs.grok.com/developers/release-notes' });
   assert.equal(new Date(items[1].published * 1000).toISOString().slice(0, 10), '2025-12-09');
   assert.deepEqual([items[0].summary, items[0].url], ['Text', 'https://docs.grok.com/developers/release-notes#a']);
+});
+
+test('redirects: followed on the same host, refused off it, off https, past five, or with a body to another host', async () => {
+  const real = globalThis.fetch;
+  const calls = [];
+  const serve = (route) => {
+    calls.length = 0;
+    globalThis.fetch = async (url, init) => {
+      calls.push([url, init.method ?? 'GET', init.body, init.redirect]);
+      const [status, location] = route(new URL(url));
+      return new Response(status === 200 ? 'list' : null, { status, headers: location ? { location } : {} });
+    };
+  };
+  try {
+    serve((u) => (u.pathname === '/x' ? [301, '/y'] : [200]));
+    assert.equal(await (await get('https://openai.com/x', source)).text(), 'list');
+    assert.deepEqual(calls.map((c) => [c[0], c[3]]), [['https://openai.com/x', 'manual'], ['https://openai.com/y', 'manual']]);
+    serve(() => [302, 'https://elsewhere.test/x']);
+    await assert.rejects(get('https://openai.com/x', source), /redirected to elsewhere\.test/);
+    serve(() => [301, 'http://openai.com/y']);
+    await assert.rejects(get('https://openai.com/x', source), /not https/);
+    serve(() => [302, '/x']);
+    await assert.rejects(get('https://openai.com/x', source), /more than 5 redirects/);
+    assert.equal(calls.length, 6);
+    const post = { ...source, post: '{"page":1}' };
+    serve((u) => (u.pathname === '/x' ? [307, 'https://news.openai.com/x'] : [200]));
+    await assert.rejects(get('https://openai.com/x', post), /307 to news\.openai\.com would send the request body/);
+    serve((u) => (u.pathname === '/x' ? [308, '/y'] : [200]));
+    await get('https://openai.com/x', post);
+    assert.deepEqual(calls.map((c) => [c[1], c[2]]), [['POST', '{"page":1}'], ['POST', '{"page":1}']]);
+    serve((u) => (u.pathname === '/x' ? [303, 'https://news.openai.com/y'] : [200]));
+    await get('https://openai.com/x', post);
+    assert.deepEqual(calls.map((c) => [c[1], c[2]]), [['POST', '{"page":1}'], ['GET', undefined]]);
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test('a reworded changelog line keeps its stored id', () => {
