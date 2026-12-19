@@ -32,6 +32,9 @@ test('a visitor counts once a day for each page, and the report adds them up', a
   assert.equal(env.rows('SELECT count(*) AS n FROM views')[0].n, 4);
   const codes = env.rows("SELECT DISTINCT visitor FROM views WHERE kind = 'page'").map((r) => r.visitor);
   assert.equal(codes.length, 2, 'the code changes with the day');
+  // the check for an earlier visit today searches an index, not the day's rows
+  const plan = env.rows('EXPLAIN QUERY PLAN SELECT 1 FROM views WHERE kind = ?3 AND ts >= ?9 AND visitor = ?5 AND path = ?4').map((r) => r.detail).join('\n');
+  assert.match(plan, /SEARCH views USING COVERING INDEX views_dedup \(visitor=\? AND kind=\? AND path=\? AND ts>\?\)/);
 });
 
 test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping crawlers', () => {
