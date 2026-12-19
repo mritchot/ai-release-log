@@ -133,6 +133,10 @@ export function pagePath(raw: string): string | null {
   return `/${toQuery(parseFilters(url.searchParams))}`.slice(0, 300);
 }
 
+/** A feed's address as counted: its filters in one order, without the
+ *  search words, as pagePath does for pages. */
+export const feedPath = (url: URL): string => `${url.pathname}${toQuery({ ...parseFilters(url.searchParams), q: '' })}`;
+
 /** Largest beacon body read, in bytes. */
 export const MAX_HIT = 4096;
 

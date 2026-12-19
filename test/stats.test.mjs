@@ -1,17 +1,19 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientKey, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, weeklyReport } from '../src/stats.ts';
+import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
 const DAY = 86400;
 
-test('a page keeps its filters in one order, and never the search words', () => {
+test('a page or feed keeps its filters in one order, and never the search words', () => {
   assert.equal(pagePath('/?weights=open&lab=openai&q=my+secret&show=80'), '/?lab=openai&weights=open');
   assert.equal(pagePath('/labs/?x=1'), '/labs/');
   assert.equal(pagePath('/feed.xml'), null);
   assert.equal(pagePath('https://elsewhere.test/'), null);
+  assert.equal(feedPath(new URL('https://aireleaselog.com/atom.xml?q=my+secret&weights=open&lab=openai')), '/atom.xml?lab=openai&weights=open');
+  assert.equal(feedPath(new URL('https://aireleaselog.com/feed.xml?q=my+secret')), '/feed.xml');
   assert.equal(parseHit(new URLSearchParams({ p: '/nope/', r: '' }).toString()), null);
   assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { path: '/', referrer: 'https://news.ycombinator.com/' });
   assert.equal(readerOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), 'Feedly');

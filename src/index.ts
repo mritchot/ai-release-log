@@ -8,14 +8,14 @@ import { classify } from './classify.ts';
 import { FAMILY_BY_ID, topics } from './families.ts';
 import { atom, feedItems, rss } from './feeds.ts';
 import { LAB_BY_ID, SOURCES } from './labs.ts';
-import { applyFilters, countOptions, parseFilters, resolve, toQuery, topicOptions, unknownFilter } from './filter.ts';
+import { applyFilters, countOptions, parseFilters, resolve, topicOptions, unknownFilter } from './filter.ts';
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound, renderStats } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
 import { send } from './email.ts';
 import { SITE_ORIGIN } from './site.ts';
 import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
-import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, underLimit, type Visit, weeklyReport } from './stats.ts';
+import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, underLimit, type Visit, weeklyReport } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -176,8 +176,7 @@ export default {
     }
     // the feeds are counted here, because a cached answer skips `Site`
     if (request.method === 'GET' && (url.pathname === '/feed.xml' || url.pathname === '/atom.xml') && !unknownFilter(url.searchParams)) {
-      const path = `${url.pathname}${toQuery(parseFilters(url.searchParams))}`;
-      ctx.waitUntil(countFeed(request, env, path, Math.floor(Date.now() / 1000)).catch((err: unknown) => console.error('feed count', err)));
+      ctx.waitUntil(countFeed(request, env, feedPath(url), Math.floor(Date.now() / 1000)).catch((err: unknown) => console.error('feed count', err)));
     }
     // the cache keys on the path alone, so only the main host reaches it. It
     // must store full answers, so the reader's ETag is checked here instead.
