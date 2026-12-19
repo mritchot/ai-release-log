@@ -215,9 +215,11 @@ const sourceName = (id: string): string => {
   return s ? `${LAB_BY_ID.get(s.lab)?.name ?? s.lab}, ${s.name}` : id;
 };
 
-/** Sources that are still followed and have not been read for a day. */
+/** Sources that are still followed and have not been read for a day. A run
+ *  cut short after a source is marked leaves it `ok` with no error, so the
+ *  last good read decides, not the flag. */
 const broken = (states: Map<string, SourceState>, now: number): SourceState[] =>
-  [...states.values()].filter((s) => !s.ok && SOURCES.some((x) => x.id === s.source) && (s.lastOk ?? 0) < now - DAY).sort((a, b) => (b.lastOk ?? 0) - (a.lastOk ?? 0));
+  [...states.values()].filter((s) => SOURCES.some((x) => x.id === s.source) && (s.lastOk ?? 0) < now - DAY).sort((a, b) => (b.lastOk ?? 0) - (a.lastOk ?? 0));
 
 const line = (s: SourceState): string => `- ${sourceName(s.source)}: ${s.error ?? 'failing'}. Last read ${s.lastOk ? isoDay(s.lastOk) : 'never'}.`;
 

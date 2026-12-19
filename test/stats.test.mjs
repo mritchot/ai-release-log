@@ -130,6 +130,18 @@ test('a source is named in the alert once, the day after it breaks', () => {
   assert.equal(sourceAlert(new Map([state('anthropic-news', NOW - 3 * DAY)]), NOW, 'https://x.test'), null);
 });
 
+test('a source whose run stops before its error is saved still reaches the alert and the report', async () => {
+  // marked checked, then cut short: still ok from the last good read, no error
+  const stuck = { source: 'anthropic-news', checked: NOW, ok: true, lastOk: NOW - DAY - 3600, error: null, items: 3, etag: null, lastModified: null };
+  const states = new Map([['anthropic-news', stuck]]);
+  const mail = sourceAlert(states, NOW, 'https://x.test');
+  assert.equal(mail.subject, 'AI Release Log: 1 source stopped working');
+  assert.match(mail.text, /Anthropic, News: failing\. Last read 2026-12-16\./);
+  assert.equal(sourceAlert(new Map([['anthropic-news', { ...stuck, lastOk: NOW - 3600 }]]), NOW, 'https://x.test'), null);
+  const report = await weeklyReport(database().DB, states, NOW, 'https://x.test');
+  assert.match(report.text, /Failing for more than a day \(1\):\n- Anthropic, News: failing/);
+});
+
 test('the stats page stays closed unless Access is configured and its token checks out', async () => {
   const { verifyAccess } = await import('../src/access.ts');
   const request = new Request('https://aireleaselog.com/stats/', { headers: { 'cf-access-jwt-assertion': 'a.b.c' } });
