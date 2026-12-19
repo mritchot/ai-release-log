@@ -1,7 +1,7 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientKey, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, record, sourceAlert, statsData, subscribersOf, underLimit, weeklyReport } from '../src/stats.ts';
+import { clientKey, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -18,6 +18,19 @@ test('a page keeps its filters in one order, and never the search words', () => 
   assert.equal(readerOf(null), 'Other');
   assert.equal(readerOf('Mozilla/5.0 (compatible; Miniflux/2.2.6; +https://miniflux.app)'), 'Miniflux');
   assert.equal(readerOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'), 'Web browser');
+});
+
+test('a beacon body over 4,096 bytes is refused by its length or as it streams', async () => {
+  const post = (body, headers = {}) => new Request('https://aireleaselog.com/hit', { method: 'POST', body, headers, duplex: 'half' });
+  assert.equal(await readHit(post('p=%2F&r=')), 'p=%2F&r=');
+  assert.equal(await readHit(post('é'.repeat(2048))), 'é'.repeat(2048));
+  assert.equal(await readHit(post('x'.repeat(4097))), null);
+  assert.equal(await readHit(post('p=%2F', { 'content-length': '5000' })), null);
+  let pulled = 0;
+  let cancelled = false;
+  const endless = new ReadableStream({ pull: (c) => { pulled += 1; c.enqueue(new Uint8Array(1024)); }, cancel: () => { cancelled = true; } });
+  assert.equal(await readHit(post(endless)), null);
+  assert.ok(cancelled && pulled <= 6, 'an endless body is read no further than the limit');
 });
 
 test('a visitor counts once a day for each page, and the report adds them up', async () => {

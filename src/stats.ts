@@ -128,9 +128,33 @@ export function pagePath(raw: string): string | null {
   return `/${toQuery(parseFilters(url.searchParams))}`.slice(0, 300);
 }
 
+/** Largest beacon body read, in bytes. */
+export const MAX_HIT = 4096;
+
+/** The beacon's body, or null when it is over MAX_HIT bytes. A larger body
+ *  is refused by its stated length, or read no further than the limit. */
+export async function readHit(request: Request): Promise<string | null> {
+  if (Number(request.headers.get('content-length')) > MAX_HIT) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let size = 0;
+  let out = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return out + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_HIT) {
+      await reader.cancel();
+      return null;
+    }
+    out += decoder.decode(value, { stream: true });
+  }
+}
+
 /** What a page's beacon sends: the address and the referrer. */
 export function parseHit(body: string): { path: string; referrer: string | null } | null {
-  if (body.length > 4096) return null;
+  if (body.length > MAX_HIT) return null;
   const params = new URLSearchParams(body);
   const path = pagePath(params.get('p') ?? '');
   return path ? { path, referrer: params.get('r') || null } : null;

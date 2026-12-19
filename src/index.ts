@@ -15,7 +15,7 @@ import { send } from './email.ts';
 import { SITE_ORIGIN } from './site.ts';
 import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
-import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, record, referrerHost, sourceAlert, statsData, subscribersOf, underLimit, type Visit, weeklyReport } from './stats.ts';
+import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, underLimit, type Visit, weeklyReport } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -165,9 +165,11 @@ export default {
     if (url.hostname.startsWith('stats.')) return statsHost(request, env, url, site);
     if (request.method === 'POST' && url.pathname === '/hit') {
       // the body must be read before the answer goes out
-      const body = (await request.text()).slice(0, 4096);
+      const body = await readHit(request);
+      const headers = { ...SECURITY, 'cache-control': 'no-store' };
+      if (body === null) return new Response(null, { status: 413, headers });
       ctx.waitUntil(hit(request, body, env, url).catch((err: unknown) => console.error('hit', err)));
-      return new Response(null, { status: 204, headers: { ...SECURITY, 'cache-control': 'no-store' } });
+      return new Response(null, { status: 204, headers });
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { ...SECURITY, allow: 'GET, HEAD' } });
