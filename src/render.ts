@@ -356,7 +356,7 @@ const OPENNESS: Record<Lab['openness'], string> = {
 
 /** The rule for the frontier group, above its labs. */
 const frontierNote = (): string =>
-  `A lab is frontier when its best model matches or beats every model that was already out 12 months before the review, within the margin of error. Scores are from the <a href="https://epoch.ai/benchmarks/eci" ${ext}>Epoch Capabilities Index</a> by Epoch AI (<a href="https://creativecommons.org/licenses/by/4.0/" ${ext}>CC BY</a>), read on ${longDay(REVIEWED)}, with the margin of error in parentheses. The score to match was ${BAR.score.toFixed(1)}, from ${esc(BAR.model)}.</p>
+  `A lab is frontier when its best model matches or beats every model that was already out 12 months before the review, within a margin of error. Scores are from the <a href="https://epoch.ai/benchmarks/eci" ${ext}>Epoch Capabilities Index</a> by Epoch AI (<a href="https://creativecommons.org/licenses/by/4.0/" ${ext}>CC BY</a>), read on ${longDay(REVIEWED)}, with the margin of error in parentheses. The score to match was ${BAR.score.toFixed(1)}, from ${esc(BAR.model)}.</p>
 <p>The list is reviewed every quarter. A lab joins at the first review it passes and leaves after it misses two in a row. The changelog shows these labs by default.`;
 
 function labRow(lab: Lab, states: Map<string, SourceState>, counts: Map<string, number>, anchor: boolean): string {

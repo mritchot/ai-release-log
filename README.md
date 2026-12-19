@@ -1,10 +1,10 @@
 # AI Release Log
 
-Announcements from AI labs in one list, collected from the labs' own sites.
+Announcements from AI labs collected into one list.
 
-The default view shows the frontier labs. A lab is frontier when its best
-model matches or beats every model that was already out 12 months earlier,
-within the margin of error. Scores come from the Epoch Capabilities Index, and
+The changelog shows the frontier labs by default. A lab is frontier when its best
+model matches or beats every model that was already out 12 months before the review,
+within a margin of error. Scores come from the Epoch Capabilities Index, and
 the list is reviewed every quarter. The Labs page gives the scores and the
 date. "All" shows every lab the collector follows.
 
@@ -15,7 +15,7 @@ date. "All" shows every lab the collector follows.
   releases whose source does not say. Only new models carry this label.
 - **Lab**: the frontier labs first, then the others by name.
 - **Model** and **Product**: every announcement about one model family or one
-  product, from its launch to its retirement.
+  product.
 - **Type**: new model, apps and features, for developers, pricing and limits,
   research, safety, security and policy, or company news.
 - **Kind of model**: text and multimodal, image, video, speech and music, or
@@ -25,13 +25,10 @@ date. "All" shows every lab the collector follows.
   including former names such as xAI and Zhipu. Hyphens and spaces count as
   the same.
 
-Choices in one group widen the list. Choices in different groups narrow it.
-The address of the page holds the filters.
-
 ## Feeds
 
 `/feed.xml` is RSS 2.0 and `/atom.xml` is Atom 1.0. Both take the same query
-string as the page:
+string as the page URL:
 
     /feed.xml?scope=all&weights=open&type=model
     /atom.xml?lab=deepseek
@@ -60,13 +57,13 @@ On each run, the Worker reads the third of the sources that has waited
 longest. The sources are feeds, changelogs, news pages and model lists that
 the labs publish:
 
-| File | Holds |
-|---|---|
-| `src/sources.ts` | Sources for the larger labs, and the full list |
-| `src/sources/feeds.ts` | RSS and Atom feeds |
-| `src/sources/dated.ts` | Changelogs and release notes |
-| `src/sources/hubs.ts` | Hugging Face model lists |
-| `src/sources/pages-a.ts`, `pages-b.ts` | News pages without a feed |
+| File                                   | Holds                                          |
+| -------------------------------------- | ---------------------------------------------- |
+| `src/sources.ts`                       | Sources for the larger labs, and the full list |
+| `src/sources/feeds.ts`                 | RSS and Atom feeds                             |
+| `src/sources/dated.ts`                 | Changelogs and release notes                   |
+| `src/sources/hubs.ts`                  | Hugging Face model lists                       |
+| `src/sources/pages-a.ts`, `pages-b.ts` | News pages without a feed                      |
 
 `src/classify.ts` sets the type, launch stage and weights from the title, the
 source's own labels and the summary. `src/families.ts` lists the model
@@ -82,12 +79,6 @@ page.
 To add a lab, add it to `src/labs.ts`, its sources to a file above and its
 model families to `src/families.ts`. Then run `scripts/try-sources.mjs` with
 the new source id.
-
-## Hosting
-
-A Cloudflare Worker with a D1 database. One run reads about 100
-addresses, which is more than the Workers Free plan allows, so the collector
-needs Workers Paid.
 
 ## License
 
