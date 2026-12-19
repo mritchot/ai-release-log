@@ -63,3 +63,18 @@ test('the favicon carries its light colors on the paths, so it draws right where
   // the style block holds the dark colors only
   assert.match(/<style>(.*)<\/style>/s.exec(svg)?.[1] ?? '', /^@media\(prefers-color-scheme:dark\)\{\.c\{fill:#e6e2d9\}\.o\{stroke:#78a0f0\}\}$/);
 });
+
+test('static files get the security headers the Worker sends, and so do its redirects', async () => {
+  const security = ['content-security-policy', 'permissions-policy', 'referrer-policy', 'x-content-type-options'];
+  const sent = (await get('/contact/')).headers;
+  const block = /^\/\*\n((?:[ \t]+\S.*\n?)*)/m.exec(readFileSync(new URL('../public/_headers', import.meta.url), 'utf8'))?.[1] ?? '';
+  const files = new Map([...block.matchAll(/^[ \t]+([\w-]+):[ \t]*(.*)$/gm)].map(([, name, value]) => [name.toLowerCase(), value.trim()]));
+  for (const name of security) assert.equal(files.get(name), sent.get(name), name);
+  const www = await worker.fetch(new Request('https://www.aireleaselog.com/labs/?lab=openai'), { SITE_URL: 'https://aireleaselog.com' }, {});
+  const slash = await get('/labs');
+  for (const [res, location] of [[www, 'https://aireleaselog.com/labs/?lab=openai'], [slash, 'https://aireleaselog.com/labs/']]) {
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get('location'), location);
+    for (const name of security) assert.equal(res.headers.get(name), sent.get(name), `${location} ${name}`);
+  }
+});

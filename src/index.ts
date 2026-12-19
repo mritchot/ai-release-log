@@ -173,7 +173,7 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     const site = env.SITE_URL.replace(/\/$/, '');
-    if (url.hostname.startsWith('www.')) return Response.redirect(`${site}${url.pathname}${url.search}`, 301);
+    if (url.hostname.startsWith('www.')) return new Response(null, { status: 301, headers: { ...SECURITY, location: `${site}${url.pathname}${url.search}` } });
     if (url.hostname.startsWith('stats.')) return statsHost(request, env, url, site);
     if (request.method === 'POST' && url.pathname === '/hit') {
       // the body must be read before the answer goes out
@@ -260,7 +260,7 @@ async function page(request: Request, env: Env): Promise<Response> {
     case '/contact':
     case '/labs':
     case '/feeds':
-      return Response.redirect(`${url.origin}${url.pathname}/`, 301);
+      return new Response(null, { status: 301, headers: { ...SECURITY, location: `${url.origin}${url.pathname}/` } });
     case '/robots.txt':
       return respond(request, `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`, 'text/plain', 3600);
     case '/sitemap.xml':
