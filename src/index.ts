@@ -202,7 +202,8 @@ async function page(request: Request, env: Env): Promise<Response> {
   const origin = env.SITE_URL.replace(/\/$/, '');
   const now = Math.floor(Date.now() / 1000);
 
-  const topic = /^\/(labs|models)\/([a-z0-9-]{1,60})\/$/.exec(url.pathname);
+  // one path segment, answered only when it is an id in the lab or family map
+  const topic = /^\/(labs|models)\/([^/]{1,60})\/$/.exec(url.pathname);
   if (topic) {
     const { entries } = await load(env);
     const [, kind, id = ''] = topic;

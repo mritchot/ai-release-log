@@ -1,15 +1,9 @@
 /** The stats page's Access check, with tokens signed by a key made here. */
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { database } from './db.mjs';
+import './runtime.mjs';
 
-// the Workers runtime's own modules, as much as the entry module needs under Node
-const RUNTIME = {
-  'cloudflare:workers': 'export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
-  'cloudflare:email': 'export class EmailMessage {}',
-};
-registerHooks({ resolve: (specifier, context, next) => (specifier in RUNTIME ? { url: `data:text/javascript,${encodeURIComponent(RUNTIME[specifier])}`, shortCircuit: true } : next(specifier, context)) });
 const { verifyAccess } = await import('../src/access.ts');
 const { default: worker } = await import('../src/index.ts');
 
