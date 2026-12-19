@@ -15,7 +15,7 @@ import { send } from './email.ts';
 import { SITE_ORIGIN } from './site.ts';
 import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
-import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, record, referrerHost, sourceAlert, statsData, subscribersOf, type Visit, weeklyReport } from './stats.ts';
+import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, record, referrerHost, sourceAlert, statsData, subscribersOf, underLimit, type Visit, weeklyReport } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -111,7 +111,10 @@ async function hit(request: Request, body: string, env: Env, url: URL): Promise<
   const report = parseHit(body);
   if (!report) return;
   const visit: Visit = { ts: Math.floor(Date.now() / 1000), kind: 'page', path: report.path, referrer: referrerHost(report.referrer, url.hostname), browser: browserOf(ua, hints), country: countryOf(request) };
-  await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
+  const ip = request.headers.get('cf-connecting-ip') ?? '';
+  // each new user agent is a new row, so the rows one client adds are capped
+  if (!(await underLimit(env.HIT_LIMIT, ip))) return;
+  await record(env.DB, env.VISITOR_SALT, visit, ip, ua ?? '');
 }
 
 /** One feed reader, once a day per feed address. A crawler, or a person
@@ -121,7 +124,10 @@ async function countFeed(request: Request, env: Env, path: string, now: number):
   const ua = request.headers.get('user-agent');
   if (isFeedCrawler(ua) || request.headers.get('sec-fetch-dest') === 'document') return;
   const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request), subscribers: subscribersOf(ua) };
-  await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
+  const ip = request.headers.get('cf-connecting-ip') ?? '';
+  // over the limit the feed is still served; only the count is skipped
+  if (!(await underLimit(env.FEED_LIMIT, ip))) return;
+  await record(env.DB, env.VISITOR_SALT, visit, ip, ua ?? '');
 }
 
 /** stats.aireleaselog.com: the author's stats page, behind Access. Nothing

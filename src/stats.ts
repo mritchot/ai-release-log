@@ -144,6 +144,25 @@ export async function visitorCode(secret: string, day: string, ip: string, ua: s
   return [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** The client a rate limit counts: the IPv4 address, or the /64 network of
+ *  an IPv6 address, since one connection usually holds a whole /64. */
+export function clientKey(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  const [head = '', tail] = ip.toLowerCase().replace(/%.*$/, '').split('::');
+  const groups = (s: string): string[] => (s ? s.split(':') : []);
+  // a trailing dotted IPv4 part fills two groups
+  const width = (gs: string[]): number => gs.reduce((n, g) => n + (g.includes('.') ? 2 : 1), 0);
+  const left = groups(head);
+  const right = tail === undefined ? [] : groups(tail);
+  const full = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - width(left) - width(right))).fill('0'), ...right];
+  return `${full.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
+}
+
+/** Whether a client is still under its limit. Without the binding, it is. */
+export async function underLimit(limiter: RateLimit | undefined, ip: string): Promise<boolean> {
+  return !limiter || (await limiter.limit({ key: clientKey(ip) })).success;
+}
+
 /** Stores a visit unless the same visitor already counted for that path today. */
 export async function record(db: D1Database, secret: string, v: Visit, ip: string, ua: string): Promise<void> {
   const day = isoDay(v.ts);

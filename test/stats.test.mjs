@@ -1,7 +1,7 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, record, sourceAlert, statsData, subscribersOf, weeklyReport } from '../src/stats.ts';
+import { clientKey, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, record, sourceAlert, statsData, subscribersOf, underLimit, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -45,6 +45,20 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(isFeedCrawler('curl/8.7.1'), true);
   assert.equal(subscribersOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 1,204 subscribers)'), 1204);
   assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
+});
+
+test('the rate limit counts an IPv4 address or an IPv6 /64, and lets everyone through without a binding', async () => {
+  assert.equal(clientKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(clientKey('2001:0DB8:0001:0002:0003:0004:0005:0006'), '2001:db8:1:2::/64');
+  assert.equal(clientKey('2001:db8:1:2::9'), '2001:db8:1:2::/64');
+  assert.equal(clientKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(clientKey('::ffff:192.0.2.1'), '0:0:0:0::/64');
+  assert.equal(await underLimit(undefined, '203.0.113.7'), true);
+  const seen = new Map();
+  const limiter = { limit: async ({ key }) => (seen.set(key, (seen.get(key) ?? 0) + 1), { success: seen.get(key) <= 2 }) };
+  const results = [];
+  for (const ip of ['2001:db8:1:2::1', '2001:db8:1:2::2', '2001:db8:1:2:ffff::3', '2001:db8:1:3::1']) results.push(await underLimit(limiter, ip));
+  assert.deepEqual(results, [true, true, false, true]);
 });
 
 test('stats: visitors once a day without crawler bursts, subscribers from services and readers', async () => {
