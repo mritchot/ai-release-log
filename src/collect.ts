@@ -37,7 +37,7 @@ export function canonical(url: string): string {
 export const identity = (item: RawItem, source: Pick<Source, 'id'>): string => (item.key ? `${source.id}|${item.key}` : canonical(item.url));
 
 /** Whether an address is on one of the source's hosts, or below one. */
-function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
+export function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
   const { hostname } = new URL(url);
   return source.hosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 }

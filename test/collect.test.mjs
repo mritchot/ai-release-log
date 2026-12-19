@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { accept, canonical, get, reworded, toEntry } from '../src/collect.ts';
 import { datedBlocks, deepseekUpdates, firstSentence, googleChangelog, grokNotes, mintlifyUpdates, SOURCES } from '../src/sources.ts';
 
@@ -103,6 +105,20 @@ const unclosed = (id, opener, [before, after] = ['', '']) => {
   s.parse(before + opener.repeat(20_000) + after, s);
   return performance.now() - began;
 };
+
+test('try-sources reads a followed address with the collector\'s status and redirect checks', () => {
+  const list = 'https://docs.cartesia.ai/changelog/2026/rss.xml';
+  const feed = `<rss><channel><item><title>Sonic-3 is generally available</title><link>https://docs.cartesia.ai/changelog/2026#sonic-3</link><pubDate>${new Date(Date.now() - 2 * 86400000).toUTCString()}</pubDate></item></channel></rss>`;
+  const run = (routes) => {
+    const all = { 'https://docs.cartesia.ai/llms.txt': { body: 'https://docs.cartesia.ai/changelog/2026' }, ...routes };
+    const stub = `const routes = ${JSON.stringify(all)}; globalThis.fetch = async (url) => { const r = routes[url] ?? { status: 404 }; return new Response(r.body ?? null, { status: r.status ?? 200, headers: r.location ? { location: r.location } : {} }); };`;
+    const args = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--import', `data:text/javascript,${encodeURIComponent(stub)}`, 'scripts/try-sources.mjs', 'cartesia-changelog'];
+    return spawnSync(process.execPath, args, { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' }).stdout;
+  };
+  assert.match(run({ [list]: { status: 301, location: 'https://docs.cartesia.ai/changelog/2026/feed.xml' }, 'https://docs.cartesia.ai/changelog/2026/feed.xml': { body: feed } }), /^ok cartesia-changelog: 1 parsed, 1 kept/m);
+  assert.match(run({ [list]: { status: 302, location: 'https://elsewhere.test/rss.xml' } }), /^FAIL cartesia-changelog: redirected to elsewhere\.test/m);
+  assert.match(run({ [list]: { status: 404 } }), /^FAIL cartesia-changelog: HTTP 404 for the list/m);
+});
 
 test('OpenAI safety and alignment: 20,000 unclosed links are read in under a second', () => {
   assert.ok(unclosed('openai-alignment', '<a href="/safety-alignment/a/">') < 1000);
