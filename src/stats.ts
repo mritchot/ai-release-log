@@ -68,11 +68,12 @@ const FEED_CRAWLER =
 export const isFeedCrawler = (ua: string | null): boolean => !ua || ua.length < 6 || FEED_CRAWLER.test(ua);
 
 /** Feed services whose user agent reports how many people subscribe. */
-const SERVICES = new Set(['Feedly', 'NewsBlur', 'Inoreader']);
+const SERVICES = new Set(['Feedly', 'NewsBlur', 'Inoreader', 'Feedbin', 'theoldreader.com']);
 
 /** The subscriber count a feed service puts in its user agent: Feedly's
- *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers".
- *  Any other reader counts once, whatever its user agent says. */
+ *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers",
+ *  Feedbin's "10 subscribers", The Old Reader's "247 subscribers". Any other
+ *  reader counts once, whatever its user agent says. */
 export function subscribersOf(ua: string | null): number | null {
   if (!SERVICES.has(readerOf(ua))) return null;
   const m = /(\d[\d,]*)\s+(?:subscribers?|readers?)\b/i.exec(ua ?? '');

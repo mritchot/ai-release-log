@@ -65,6 +65,8 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
   assert.equal(subscribersOf('NewsBlur Feed Fetcher - 22 subscribers - https://www.newsblur.com/site/1/x (Mozilla/5.0)'), 22);
   assert.equal(subscribersOf('Mozilla/5.0 (compatible; Inoreader/1.0; +https://www.inoreader.com/feed-fetcher; 5 subscribers; )'), 5);
+  assert.equal(subscribersOf('Feedbin feed-id:1234 - 10 subscribers'), 10);
+  assert.equal(subscribersOf('Mozilla/5.0 (compatible; theoldreader.com; support@theoldreader.com; 247 subscribers; feed-id=8296017201c609e1bac0ada4)'), 247);
   // only a known service's count is believed; any other reader counts once
   assert.equal(subscribersOf('Anything/1 (9999999 subscribers)'), null);
   assert.equal(subscribersOf('Mozilla/5.0 (compatible; Fake/1.0; 500 subscribers)'), null);
