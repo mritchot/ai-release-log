@@ -151,6 +151,9 @@ const SERVICES: ReadonlyMap<string, readonly Range[] | null> = new Map([
   ['theoldreader.com', null],
 ]);
 
+/** The services whose fetchers' addresses are checked. */
+const CHECKED: readonly string[] = [...SERVICES].filter(([, addresses]) => addresses !== null).map(([name]) => name);
+
 /** The subscriber count a feed service puts in its user agent: Feedly's
  *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers",
  *  Feedbin's "10 subscribers", The Old Reader's "247 subscribers". A service
@@ -358,6 +361,11 @@ export interface Subscribers {
   /** Services in `apps` with a figure above 1 on some feed that rests on a
    *  count no address check backs, in the order of `apps`. */
   unchecked: string[];
+  /** Services whose fetchers' addresses are checked that read a feed on the
+   *  day with no count from a listed address. Each request then counts as
+   *  any other reader does, so the service's figure falls to a few. Its list
+   *  has changed, or someone else sent its user agent. */
+  moved: string[];
 }
 
 export interface Stats {
@@ -497,6 +505,8 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
   const days = span(0, 30);
   const figures = serviceFigures(services ?? []);
   const unchecked = new Set(figures.filter((f) => f.unchecked && f.n > 1).map((f) => f.browser));
+  const counted = new Set(figures.map((f) => f.browser));
+  const seen = new Set((readers ?? []).map((r) => String(r.browser)));
   const apps = new Map<string, number>();
   let rss = 0;
   let atom = 0;
@@ -514,13 +524,19 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
     lastWeek: sum(span(8, 7)),
     month: sum(days),
     allTime: Number(older?.[0]?.n ?? 0) + [...byDay.values()].reduce((a, b) => a + b, 0),
-    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: tally, unchecked: tally.filter((a) => unchecked.has(a.name)).map((a) => a.name) },
+    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: tally, unchecked: tally.filter((a) => unchecked.has(a.name)).map((a) => a.name), moved: CHECKED.filter((name) => seen.has(name) && !counted.has(name)) },
   };
 }
 
 /** The sentence that names the services whose counts cannot be checked. */
 export const uncheckedNote = (names: readonly string[]): string =>
   `Counts from ${new Intl.ListFormat('en-US').format(names)} are as reported and cannot be checked.`;
+
+/** The sentence that names the services whose address lists may have changed. */
+export const movedNote = (names: readonly string[]): string => {
+  const [their, lists] = names.length === 1 ? ['its', 'list'] : ['their', 'lists'];
+  return `${new Intl.ListFormat('en-US').format(names)} read the feeds only from addresses that are not on ${their} published ${lists}, so ${their} counts are not used. The ${lists} may have changed.`;
+};
 
 /** The Thursday digest: visitors over the last seven complete days, feed
  *  subscribers, and every source that is failing. */
@@ -538,6 +554,7 @@ export async function weeklyReport(db: D1Database, states: Map<string, SourceSta
       `Feed subscribers on ${sub.day}: ${fmt(sub.total)} (RSS ${fmt(sub.rss)}, Atom ${fmt(sub.atom)}).`,
       ...sub.apps.slice(0, 8).map((a) => `- ${a.name}: ${fmt(a.n)}`),
       ...(sub.unchecked.length > 0 ? [uncheckedNote(sub.unchecked)] : []),
+      ...(sub.moved.length > 0 ? [movedNote(sub.moved)] : []),
       '',
       down.length === 0 ? 'Every source is working.' : `Failing for more than a day (${down.length}):`,
       ...down.map(line),
