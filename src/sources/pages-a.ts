@@ -164,7 +164,9 @@ function mimoUpdates(body: string, source: Page): RawItem[] {
   return present(
     body.split(/^## /m).slice(1).map((section) => {
       const [head = '', ...lines] = section.split('\n');
-      const date = /\d{4}-\d{1,2}-\d{1,2}/.exec(head)?.[0] ?? '';
+      // looked for at each dash, so a long run of digits is read once
+      const day = /(?<=(\d{4}))-\d{1,2}-\d{1,2}/.exec(head);
+      const date = day ? `${day[1] ?? ''}${day[0]}` : '';
       const rest = lines.map((l) => l.trim()).filter(Boolean);
       const own = plainMarkdown(head.slice(head.indexOf(date) + date.length).replace(/[()（）]/g, ''));
       const title = own || plainMarkdown(rest.shift() ?? '');

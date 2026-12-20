@@ -176,26 +176,24 @@ interface HubModel {
  *  its name. */
 const FORMAT =
   /[-_.](?:fp8|fp16|bf16|fp4|nf4|int4|int8|w4a(?:4|16|fp8)|w8a(?:8|16)|nvfp4(?:a16)?|mxfp[48]|[qt]?\d{1,2}bit|q[48](?:_[0k](?:_[ms])?)?|gguf|gptq|awq|mlx|onnx|autoround|executorch|pte|exl2|unquantized|safetensors|diffusers|comfyui|vllm|litert(?:[-_]lm)?|coreml|rl|mopd|mtp|dspark|dflash|eagle3?|draft|assistant|hf|pytorch|qat)(?=$|[-_.])/gi;
-/** Training stages. They name a variant only at the end: elsewhere "it" is
- *  Italian and "Thinking" a product. */
-const STAGE = /[-_.](?:base|instruct|it|chat|thinking)$/i;
+/** Training stages, one or more. They name a variant only at the end:
+ *  elsewhere "it" is Italian and "Thinking" a product. The run is read from
+ *  its first mark only, so a long one is read once. */
+const STAGES = /(?<![-_.](?:base|instruct|it|chat|thinking))(?:[-_.](?:base|instruct|it|chat|thinking))+$/i;
 const SIZE = /[-_.](?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?=$|[-_.])/gi;
+/** Separators left at the end, read from the first of them. */
+const TRAILING = /(?<![-_.])[-_.]+$/;
 
 /** A repository's name without the marks of one of its versions. */
 function plainModel(name: string): string {
-  let out = name.replace(/(?<=\d)(?<!q\d)_(?=\d(?:$|[-_]))/g, '.');
-  // neighbors share a separator, so one pass can miss every second mark
-  for (let last = ''; last !== out; ) {
-    last = out;
-    out = out.replace(FORMAT, '').replace(STAGE, '');
-  }
-  return out.replace(/[-_.]+$/, '') || name;
+  const out = name.replace(/(?<=\d)(?<!q\d)_(?=\d(?:$|[-_]))/g, '.').replace(FORMAT, '').replace(STAGES, '');
+  return out.replace(TRAILING, '') || name;
 }
 
 /** The name shared by the versions of one release. */
 export function familyOf(name: string): string {
   const out = plainModel(name);
-  return out.replace(SIZE, '').replace(SIZE, '').replace(/[-_.]+$/, '') || out;
+  return out.replace(SIZE, '').replace(SIZE, '').replace(TRAILING, '') || out;
 }
 
 const TASKS: Record<string, string> = {

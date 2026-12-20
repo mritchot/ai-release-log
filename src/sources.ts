@@ -123,7 +123,8 @@ export function firstListing(body: string, source: Pick<Source, 'url'>): RawItem
       const names = i.title.split(',').map((n) => n.trim().toLowerCase().replace(/-\d{4}-\d\d-\d\d$/, ''));
       const fresh = names.some((n) => !seen.has(n));
       names.forEach((n) => seen.add(n));
-      return fresh && !/^[^.]*\bnow available\b.*\bdeployment scope\b/i.test(i.summary);
+      // each line of the first sentence is read once, from its first "now available"
+      return fresh && !/^(?:[^.\n\r\u2028\u2029]*[\n\r\u2028\u2029])*?(?=([^.\n\r\u2028\u2029]*?\bnow available\b))\1.*\bdeployment scope\b/i.test(i.summary);
     });
 }
 
@@ -222,14 +223,43 @@ export function grokNotes(body: string, source: Pick<Source, 'url'>): RawItem[] 
   return present(out);
 }
 
+/** A card's link and date, then the first heading after them and the
+ *  paragraph after the heading. */
+const META_HEAD = /<a (?=[^<>]*href="(\/blog\/[^"]+)")[^<>]*><div class="[^"]*metadata"><time dateTime="(\d{4}-\d\d-\d\d)">[^<]*<\/time>/g;
+const META_TAIL = /<h[23][^<>]*>((?:(?!<h[23])[\s\S])*?)<\/h[23]>(?:<p[^<>]*>((?:(?!<h[23])[\s\S])*?)<\/p>)?/y;
+
 function metaResearch(body: string, source: Pick<Source, 'url'>): RawItem[] {
-  return body.split('</a>').flatMap((card) =>
-    parsePattern(
-      card.slice(-12_000),
-      source.url,
-      /<a (?=[^<>]*href="(?<url>\/blog\/[^"]+)")[^<>]*><div class="[^"]*metadata"><time dateTime="(?<date>\d{4}-\d\d-\d\d)">[^<]*<\/time>(?:(?!<h[23])[\s\S])*<h[23][^<>]*>(?<title>(?:(?!<h[23])[\s\S])*?)<\/h[23]>(?:<p[^<>]*>(?<summary>(?:(?!<h[23])[\s\S])*?)<\/p>)?/g,
-    ),
-  );
+  const out: (RawItem | null)[] = [];
+  for (const card of body.split('</a>')) {
+    const text = card.slice(-12_000);
+    const head = new RegExp(META_HEAD);
+    const heading = /<h[23]/g;
+    const tail = new RegExp(META_TAIL);
+    // each heading is read once, however many links come before it
+    const tails = new Map<number, RegExpExecArray | null>();
+    let from = Infinity;
+    let at = Infinity;
+    for (let m = head.exec(text); m; m = head.exec(text)) {
+      const end = head.lastIndex;
+      if (end < from || end > at) {
+        heading.lastIndex = from = end;
+        at = heading.exec(text)?.index ?? Infinity;
+      }
+      let t = tails.get(at);
+      if (t === undefined && at < Infinity) {
+        tail.lastIndex = at;
+        t = tail.exec(text);
+        tails.set(at, t);
+      }
+      if (!t) {
+        head.lastIndex = m.index + 1;
+        continue;
+      }
+      out.push(item({ url: m[1] ?? '', date: m[2] ?? '', title: t[1] ?? '', summary: t[2] }, source.url));
+      head.lastIndex = at + t[0].length;
+    }
+  }
+  return present(out);
 }
 
 function wordpress(body: string, source: Pick<Source, 'url'>): RawItem[] {
