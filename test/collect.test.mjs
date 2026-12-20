@@ -97,6 +97,32 @@ test('redirects: followed on the same host, refused off it, off https, past five
   }
 });
 
+test('ports: a redirect to another port on the same host and a first address with a port are refused; ":443" is the default', async () => {
+  const real = globalThis.fetch;
+  const asked = [];
+  const serve = (route) => {
+    asked.length = 0;
+    globalThis.fetch = async (url) => {
+      asked.push(url);
+      const [status, location] = route(new URL(url));
+      return new Response(status === 200 ? 'list' : null, { status, headers: location ? { location } : {} });
+    };
+  };
+  try {
+    serve((u) => (u.pathname === '/x' ? [301, 'https://openai.com:8443/y'] : [200]));
+    await assert.rejects(get('https://openai.com/x', source), /redirected to openai\.com:8443, not the default port/);
+    assert.deepEqual(asked, ['https://openai.com/x']);
+    serve((u) => (u.pathname === '/x' ? [301, 'https://openai.com:443/y'] : [200]));
+    assert.equal(await (await get('https://openai.com/x', source)).text(), 'list');
+    assert.deepEqual(asked, ['https://openai.com/x', 'https://openai.com/y']);
+    serve(() => [200]);
+    await assert.rejects(get('https://openai.com:8443/x', source), /openai\.com:8443 is not on the default port/);
+    assert.deepEqual(asked, []);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 /** Milliseconds a source's parser takes over 20,000 openers that never
  *  close, between `before` and `after` when they are given. */
 const unclosed = (id, opener, [before, after] = ['', '']) => {
