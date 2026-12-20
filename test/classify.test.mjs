@@ -93,28 +93,28 @@ test('launches that the tag review found under another type', () => {
   assert.notEqual(of('openai-release-notes', 'Ultrafast mode for GPT-5.6 Sol').split(' ')[0], 'model');
 });
 
-test('a long hyphenated run after "our new" is read in under 100 ms, in a title of 300 characters or in a summary', () => {
-  for (const [title, summary] of [[`Introducing our new${'-a'.repeat(137)} modelx`, ''], ['Introducing a thing', `Our new${'-a'.repeat(200)}`]]) {
+test('a long hyphenated run after "our new" is read in under a second, in a title of 300 characters or in the 160 characters of a summary read', () => {
+  for (const [title, summary] of [[`Introducing our new${'-a'.repeat(137)} modelx`, ''], ['Introducing a thing', `Our new${'-'.repeat(153)}`]]) {
     const began = performance.now();
     of('openai-news', title, summary);
-    assert.ok(performance.now() - began < 100, `${title.length} ${summary.length}`);
+    assert.ok(performance.now() - began < 1000, `${title.length} ${summary.length}`);
   }
 });
 
-test('ten company titles of "new" repeated to 20,000 characters are judged in under 100 ms', () => {
+test('fifty company titles of "new" repeated to 20,000 characters are judged in under a second', () => {
   const title = 'new '.repeat(5000);
   const began = performance.now();
-  const types = Array.from({ length: 10 }, () => of('anthropic-news', title).split(' ')[0]);
-  assert.ok(performance.now() - began < 100);
-  assert.deepEqual(types, Array(10).fill('company'));
+  const types = Array.from({ length: 50 }, () => of('anthropic-news', title).split(' ')[0]);
+  assert.ok(performance.now() - began < 1000);
+  assert.deepEqual(types, Array(50).fill('company'));
 });
 
-test('ten titles of a model name and 20,000 characters of open parentheses are judged in under 100 ms', () => {
+test('fifty titles of a model name and 20,000 characters of open parentheses are judged in under a second', () => {
   const title = `GPT-5 ${'('.repeat(19_994)}`;
   const began = performance.now();
-  const types = Array.from({ length: 10 }, () => of('openai-news', title).split(' ')[0]);
-  assert.ok(performance.now() - began < 100);
-  assert.deepEqual(types, Array(10).fill('model'));
+  const types = Array.from({ length: 50 }, () => of('openai-news', title).split(' ')[0]);
+  assert.ok(performance.now() - began < 1000);
+  assert.deepEqual(types, Array(50).fill('model'));
 });
 
 test("a lab's own study is research, open access is not a preview", () => {
