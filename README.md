@@ -42,7 +42,7 @@ Each lab and model family also has a page, such as `/labs/anthropic/` or
 
 ## Local development
 
-Node 22.15 or later (`.nvmrc`).
+Node 22.19 or later (`.nvmrc`).
 
     npm install
     npm run dev             # http://localhost:8790, with a local database
