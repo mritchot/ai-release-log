@@ -93,6 +93,14 @@ test('launches that the tag review found under another type', () => {
   assert.notEqual(of('openai-release-notes', 'Ultrafast mode for GPT-5.6 Sol').split(' ')[0], 'model');
 });
 
+test('a long hyphenated run after "our new" is read in under 100 ms, in a title of 300 characters or in a summary', () => {
+  for (const [title, summary] of [[`Introducing our new${'-a'.repeat(137)} modelx`, ''], ['Introducing a thing', `Our new${'-a'.repeat(200)}`]]) {
+    const began = performance.now();
+    of('openai-news', title, summary);
+    assert.ok(performance.now() - began < 100, `${title.length} ${summary.length}`);
+  }
+});
+
 test("a lab's own study is research, open access is not a preview", () => {
   assert.equal(of('openai-news', 'How ChatGPT adoption has expanded', 'New OpenAI research shows who uses ChatGPT.').split(' ')[0], 'research');
   assert.equal(of('openai-news', 'Your thoughts on AI', '', ['societal impacts']).split(' ')[0], 'research');

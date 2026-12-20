@@ -245,6 +245,28 @@ for (const [id, start, opener] of FIELDS) {
   });
 }
 
+/** Card fields read from an opener to the first close after it: where a card
+ *  starts, and the opener. Read on from every opener instead, these pages
+ *  took 0.15 to 2.6 s. */
+const BETWEEN = [
+  ['generalist-ai-blog', '<a class="blog-entry" href="/a">', 'blog-entry-excerpt">'],
+  ['celeris-blog', '<a class="post-row" href="/a">', '<p class="dek">'],
+  ['bharatgen-blog', '<a class="bcard" href="/a">', 'class="bsum">'],
+  ['pleias-blog', '<a class="pcard" href="/a">', 'class="ex">'],
+  ['elorian-blog', '<article class="post-card" href="/a">', 'class="post-card-dek">'],
+  ['core-automation-blog', '<article class="post-list__entry" href="/a">', 'post-list__subtitle">'],
+  ['skild-ai-blog', '<a class="blog-post" href="/a">', '-excerpt">'],
+  ['recraft-blog', '<a href="/blog/a" class="link-block-10">', '<p class="paragraph-2 blog">'],
+  ['soniox-blog', '<a class="group x" href="/blog/a">', '<p class="leading-[130%]">'],
+  ['boson-ai-blog', '<article href="/blog/a">', '<h2>'],
+];
+
+for (const [id, start, opener] of BETWEEN) {
+  test(`${id}: a 4 MB page of cards full of ${JSON.stringify(opener)} with no close is read in under 100 ms`, () => {
+    assert.ok(filled(id, start, opener) < 100);
+  });
+}
+
 test('NVIDIA Nemotron: a 4 MB page of cards whose title tag never ends is read in under a second', () => {
   assert.ok(filled('nvidia-nemotron', '<article href="/a"><a ', 'rel="permalink" ') < 1000);
 });
@@ -252,6 +274,18 @@ test('NVIDIA Nemotron: a 4 MB page of cards whose title tag never ends is read i
 test('Meta research: a 4 MB page of cards with unclosed links or headings is read in under a second', () => {
   assert.ok(filled('meta-research', '<a ', 'href="/blog/a" ', '</a>') < 1000);
   assert.ok(filled('meta-research', '<a href="/blog/a"><div class="metadata"><time dateTime="2026-12-01">x</time>', '<h2>', '</a>') < 1000);
+});
+
+test('Meta research: a 4 MB page of cards full of links and dates with no heading is read in under 100 ms', () => {
+  const head = '<a href="/blog/a"><div class="metadata"><time dateTime="2026-12-01">x</time>';
+  assert.ok(filled('meta-research', head, head, '</a>') < 100);
+});
+
+test('Smallest AI changelog: a title of 20,000 model names with no release word is judged in under a second', () => {
+  const s = SOURCES.find((x) => x.id === 'smallest-ai-changelog');
+  const began = performance.now();
+  assert.equal(s.keep(raw({ title: 'Lightning 2 '.repeat(20_000) })), false);
+  assert.ok(performance.now() - began < 1000);
 });
 
 test('Grok release notes: a 4 MB page of unclosed notes is read in under a second', () => {
