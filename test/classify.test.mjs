@@ -101,6 +101,22 @@ test('a long hyphenated run after "our new" is read in under 100 ms, in a title 
   }
 });
 
+test('ten company titles of "new" repeated to 20,000 characters are judged in under 100 ms', () => {
+  const title = 'new '.repeat(5000);
+  const began = performance.now();
+  const types = Array.from({ length: 10 }, () => of('anthropic-news', title).split(' ')[0]);
+  assert.ok(performance.now() - began < 100);
+  assert.deepEqual(types, Array(10).fill('company'));
+});
+
+test('ten titles of a model name and 20,000 characters of open parentheses are judged in under 100 ms', () => {
+  const title = `GPT-5 ${'('.repeat(19_994)}`;
+  const began = performance.now();
+  const types = Array.from({ length: 10 }, () => of('openai-news', title).split(' ')[0]);
+  assert.ok(performance.now() - began < 100);
+  assert.deepEqual(types, Array(10).fill('model'));
+});
+
 test("a lab's own study is research, open access is not a preview", () => {
   assert.equal(of('openai-news', 'How ChatGPT adoption has expanded', 'New OpenAI research shows who uses ChatGPT.').split(' ')[0], 'research');
   assert.equal(of('openai-news', 'Your thoughts on AI', '', ['societal impacts']).split(' ')[0], 'research');

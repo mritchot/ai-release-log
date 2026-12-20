@@ -98,6 +98,14 @@ test('Hugging Face: variants of a release become one entry', () => {
   assert.match(items[1].summary, /Custom license/);
 });
 
+test('ten model names of 20,000 characters, one stage mark after another, lose their marks in under 100 ms', () => {
+  const name = `x${'-it'.repeat(6666)}`;
+  const began = performance.now();
+  const families = Array.from({ length: 10 }, () => familyOf(name));
+  assert.ok(performance.now() - began < 100);
+  assert.deepEqual(families, Array(10).fill('x'));
+});
+
 test('text: hyphens, marks inside a word, comments', () => {
   assert.equal(plain('GPT\u20116.3 Astra'), 'GPT-6.3 Astra');
   assert.equal(plain('grok-image-2.<wbr class="x"/>0 and l<!-- -->ocked <b>ch</b>ats'), 'grok-image-2.0 and locked chats');

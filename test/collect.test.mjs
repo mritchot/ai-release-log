@@ -288,6 +288,45 @@ test('Smallest AI changelog: a title of 20,000 model names with no release word 
   assert.ok(performance.now() - began < 1000);
 });
 
+/** `unit` repeated to 20,000 characters, the most plain() keeps of a title,
+ *  after `head`. */
+const longTitle = (unit, head = '') => head + unit.repeat(Math.floor((20_000 - head.length) / unit.length));
+
+/** For each keep rule, a title it reads on from every repeat of `unit`. */
+const KEEPS = [
+  ['salesforce-ai-research-blog', 'A'],
+  ['fish-audio-changelog', 's1-'],
+];
+
+for (const [id, unit] of KEEPS) {
+  test(`${id}: ten titles of ${JSON.stringify(unit)} repeated to 20,000 characters are judged in under 100 ms`, () => {
+    const s = SOURCES.find((x) => x.id === id);
+    const title = longTitle(unit);
+    const began = performance.now();
+    const kept = Array.from({ length: 10 }, () => s.keep(raw({ title })));
+    assert.ok(performance.now() - began < 100);
+    assert.deepEqual(kept, Array(10).fill(false));
+  });
+}
+
+/** For each feed that tags a title, a word its rule reads on from at every
+ *  repeat, and the feed's host. */
+const TAGGED = [
+  ['llm-jp-blog', 'released ', 'https://llmc.nii.ac.jp/a'],
+  ['gradium-blog', 'phonon ', 'https://gradium.ai/a'],
+];
+
+for (const [id, word, link] of TAGGED) {
+  test(`${id}: a feed of ten titles of ${JSON.stringify(word.trim())} repeated to 20,000 characters is read in under 100 ms`, () => {
+    const s = SOURCES.find((x) => x.id === id);
+    const items = Array.from({ length: 10 }, (_, i) => `<item><title>${longTitle(word)}</title><link>${link}${i}</link><pubDate>Mon, 14 Dec 2026 00:00:00 GMT</pubDate></item>`);
+    const began = performance.now();
+    const out = s.parse(`<rss><channel>${items.join('')}</channel></rss>`, s);
+    assert.ok(performance.now() - began < 100);
+    assert.deepEqual(out.map((i) => i.tags), Array(10).fill([]));
+  });
+}
+
 test('Grok release notes: a 4 MB page of unclosed notes is read in under a second', () => {
   assert.ok(filled('spacexsi-api', '', '<h3 id="a"></h3><p>') < 1000);
 });
