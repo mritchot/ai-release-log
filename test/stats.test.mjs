@@ -131,7 +131,7 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
   // Feedly reported 10 and 12 in four hours each: the tie goes to the higher count
-  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], unchecked: ['Feedly'] });
+  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], unchecked: ['Feedly'], moved: [] });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
   assert.match(mail.text, /Visitors: 3\. The seven days before: 0\. All time: 4\./);
@@ -160,6 +160,26 @@ test('a day stored with one row per address and user agent keeps its largest cou
   const { subscribers } = await statsData(env.DB, NOW);
   assert.deepEqual(subscribers.apps, [{ name: 'Feedly', n: 121 }, { name: 'Inoreader', n: 40 }]);
   assert.deepEqual(subscribers.unchecked, ['Feedly', 'Inoreader']);
+});
+
+test('a checked service seen only from unlisted addresses is named, until a listed address reports a count', async () => {
+  const env = database();
+  const day = Date.parse('2026-12-16T00:00:00Z') / 1000;
+  const ua = 'Mozilla/5.0 (compatible; Inoreader/1.0; 40 subscribers; )';
+  const feed = (ts, ip) => record(env.DB, 'salt', { ts, kind: 'feed', path: '/feed.xml', referrer: null, browser: readerOf(ua), country: null, subscribers: subscribersOf(ua, ip) }, ip, ua);
+  await feed(day + 600, '203.0.113.30');
+  await feed(day + 4200, '203.0.113.31');
+  let { subscribers } = await statsData(env.DB, NOW);
+  assert.deepEqual(subscribers.apps, [{ name: 'Inoreader', n: 2 }]);
+  assert.deepEqual(subscribers.moved, ['Inoreader']);
+  const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
+  assert.match(mail.text, /- Inoreader: 2\nInoreader read the feeds only from addresses that are not on its published list, so its counts are not used\. The list may have changed\.\n/);
+  // one of Inoreader's published addresses
+  await feed(day + 7800, '149.28.114.120');
+  ({ subscribers } = await statsData(env.DB, NOW));
+  assert.deepEqual(subscribers.moved, []);
+  assert.equal(subscribers.apps[0].n, 42);
+  assert.doesNotMatch((await weeklyReport(env.DB, new Map(), NOW, 'https://x.test')).text, /published list/);
 });
 
 test('a source is named in the alert once, the day after it breaks', () => {
