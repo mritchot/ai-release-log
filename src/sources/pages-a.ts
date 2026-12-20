@@ -324,7 +324,7 @@ export const PAGES_A: readonly Source[] = [
   // NVIDIA
   {
     id: 'nvidia-nemotron', lab: 'nvidia', name: 'Nemotron research', url: 'https://research.nvidia.com/labs/nemotron/projects/', type: 'research', hosts: ['research.nvidia.com'],
-    parse: cards({ from: '<article', to: '</article>', title: [/<a\b[^<>]*\brel="permalink"[^<>]*>/, '</a>'], summary: [/<p class="archive__item-excerpt"[^<>]*>(?:\s*<p>)?/, '</p>'] }),
+    parse: cards({ from: '<article', to: '</article>', title: [/<a\b(?=[^<>]*\brel="permalink")[^<>]*>/, '</a>'], summary: [/<p class="archive__item-excerpt"[^<>]*>(?:\s*<p>)?/, '</p>'] }),
   },
 
   // Safe Superintelligence

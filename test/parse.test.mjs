@@ -35,6 +35,13 @@ test('RSS: CDATA, entities, categories and a missing description', () => {
   assert.equal(items[1].summary, '');
 });
 
+test('RSS: 20,000 unclosed categories are read in under a second', () => {
+  const began = performance.now();
+  const [item] = parseFeed(`<rss><item><title>T</title><link>https://x.test/a</link><pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate><category term="a"/>${'<category domain="https://x.test/">'.repeat(20_000)}</item></rss>`, { url: 'https://x.test/feed' });
+  assert.ok(performance.now() - began < 1000);
+  assert.deepEqual(item.tags, ['a']);
+});
+
 test('Atom: the alternate link, not the edit or self link', () => {
   const [item] = parseFeed(
     `<feed><entry><title>T</title><link rel="self" href="https://x.test/self"/><link rel="alternate" href="https://x.test/post"/>

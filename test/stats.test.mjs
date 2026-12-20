@@ -1,23 +1,38 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, record, sourceAlert, statsData, subscribersOf, weeklyReport } from '../src/stats.ts';
+import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
 const DAY = 86400;
 
-test('a page keeps its filters in one order, and never the search words', () => {
+test('a page or feed keeps its filters in one order, and never the search words', () => {
   assert.equal(pagePath('/?weights=open&lab=openai&q=my+secret&show=80'), '/?lab=openai&weights=open');
   assert.equal(pagePath('/labs/?x=1'), '/labs/');
   assert.equal(pagePath('/feed.xml'), null);
   assert.equal(pagePath('https://elsewhere.test/'), null);
+  assert.equal(feedPath(new URL('https://aireleaselog.com/atom.xml?q=my+secret&weights=open&lab=openai')), '/atom.xml?lab=openai&weights=open');
+  assert.equal(feedPath(new URL('https://aireleaselog.com/feed.xml?q=my+secret')), '/feed.xml');
   assert.equal(parseHit(new URLSearchParams({ p: '/nope/', r: '' }).toString()), null);
   assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { path: '/', referrer: 'https://news.ycombinator.com/' });
   assert.equal(readerOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), 'Feedly');
   assert.equal(readerOf(null), 'Other');
   assert.equal(readerOf('Mozilla/5.0 (compatible; Miniflux/2.2.6; +https://miniflux.app)'), 'Miniflux');
   assert.equal(readerOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'), 'Web browser');
+});
+
+test('a beacon body over 4,096 bytes is refused by its length or as it streams', async () => {
+  const post = (body, headers = {}) => new Request('https://aireleaselog.com/hit', { method: 'POST', body, headers, duplex: 'half' });
+  assert.equal(await readHit(post('p=%2F&r=')), 'p=%2F&r=');
+  assert.equal(await readHit(post('é'.repeat(2048))), 'é'.repeat(2048));
+  assert.equal(await readHit(post('x'.repeat(4097))), null);
+  assert.equal(await readHit(post('p=%2F', { 'content-length': '5000' })), null);
+  let pulled = 0;
+  let cancelled = false;
+  const endless = new ReadableStream({ pull: (c) => { pulled += 1; c.enqueue(new Uint8Array(1024)); }, cancel: () => { cancelled = true; } });
+  assert.equal(await readHit(post(endless)), null);
+  assert.ok(cancelled && pulled <= 6, 'an endless body is read no further than the limit');
 });
 
 test('a visitor counts once a day for each page, and the report adds them up', async () => {
@@ -32,6 +47,9 @@ test('a visitor counts once a day for each page, and the report adds them up', a
   assert.equal(env.rows('SELECT count(*) AS n FROM views')[0].n, 4);
   const codes = env.rows("SELECT DISTINCT visitor FROM views WHERE kind = 'page'").map((r) => r.visitor);
   assert.equal(codes.length, 2, 'the code changes with the day');
+  // the check for an earlier visit today searches an index, not the day's rows
+  const plan = env.rows('EXPLAIN QUERY PLAN SELECT 1 FROM views WHERE kind = ?3 AND ts >= ?9 AND visitor = ?5 AND path = ?4').map((r) => r.detail).join('\n');
+  assert.match(plan, /SEARCH views USING COVERING INDEX views_dedup \(visitor=\? AND kind=\? AND path=\? AND ts>\?\)/);
 });
 
 test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping crawlers', () => {
@@ -45,6 +63,27 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(isFeedCrawler('curl/8.7.1'), true);
   assert.equal(subscribersOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 1,204 subscribers)'), 1204);
   assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
+  assert.equal(subscribersOf('NewsBlur Feed Fetcher - 22 subscribers - https://www.newsblur.com/site/1/x (Mozilla/5.0)'), 22);
+  assert.equal(subscribersOf('Mozilla/5.0 (compatible; Inoreader/1.0; +https://www.inoreader.com/feed-fetcher; 5 subscribers; )'), 5);
+  assert.equal(subscribersOf('Feedbin feed-id:1234 - 10 subscribers'), 10);
+  assert.equal(subscribersOf('Mozilla/5.0 (compatible; theoldreader.com; support@theoldreader.com; 247 subscribers; feed-id=8296017201c609e1bac0ada4)'), 247);
+  // only a known service's count is believed; any other reader counts once
+  assert.equal(subscribersOf('Anything/1 (9999999 subscribers)'), null);
+  assert.equal(subscribersOf('Mozilla/5.0 (compatible; Fake/1.0; 500 subscribers)'), null);
+});
+
+test('the rate limit counts an IPv4 address or an IPv6 /64, and lets everyone through without a binding', async () => {
+  assert.equal(clientKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(clientKey('2001:0DB8:0001:0002:0003:0004:0005:0006'), '2001:db8:1:2::/64');
+  assert.equal(clientKey('2001:db8:1:2::9'), '2001:db8:1:2::/64');
+  assert.equal(clientKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(clientKey('::ffff:192.0.2.1'), '0:0:0:0::/64');
+  assert.equal(await underLimit(undefined, '203.0.113.7'), true);
+  const seen = new Map();
+  const limiter = { limit: async ({ key }) => (seen.set(key, (seen.get(key) ?? 0) + 1), { success: seen.get(key) <= 2 }) };
+  const results = [];
+  for (const ip of ['2001:db8:1:2::1', '2001:db8:1:2::2', '2001:db8:1:2:ffff::3', '2001:db8:1:3::1']) results.push(await underLimit(limiter, ip));
+  assert.deepEqual(results, [true, true, false, true]);
 });
 
 test('stats: visitors once a day without crawler bursts, subscribers from services and readers', async () => {
@@ -91,6 +130,18 @@ test('a source is named in the alert once, the day after it breaks', () => {
   assert.match(mail.text, /Anthropic, News: HTTP 403\. Last read 2026-12-16\./);
   assert.match(mail.text, /1 other source was already failing/);
   assert.equal(sourceAlert(new Map([state('anthropic-news', NOW - 3 * DAY)]), NOW, 'https://x.test'), null);
+});
+
+test('a source whose run stops before its error is saved still reaches the alert and the report', async () => {
+  // marked checked, then cut short: still ok from the last good read, no error
+  const stuck = { source: 'anthropic-news', checked: NOW, ok: true, lastOk: NOW - DAY - 3600, error: null, items: 3, etag: null, lastModified: null };
+  const states = new Map([['anthropic-news', stuck]]);
+  const mail = sourceAlert(states, NOW, 'https://x.test');
+  assert.equal(mail.subject, 'AI Release Log: 1 source stopped working');
+  assert.match(mail.text, /Anthropic, News: failing\. Last read 2026-12-16\./);
+  assert.equal(sourceAlert(new Map([['anthropic-news', { ...stuck, lastOk: NOW - 3600 }]]), NOW, 'https://x.test'), null);
+  const report = await weeklyReport(database().DB, states, NOW, 'https://x.test');
+  assert.match(report.text, /Failing for more than a day \(1\):\n- Anthropic, News: failing/);
 });
 
 test('the stats page stays closed unless Access is configured and its token checks out', async () => {

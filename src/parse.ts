@@ -1,5 +1,5 @@
 import type { RawItem, Source } from './types.ts';
-import { clip, decodeEntities, parseDate, plain } from './util.ts';
+import { clip, decodeEntities, enclosed, parseDate, plain } from './util.ts';
 
 /** The http(s) address of `href` against `base`, without a fragment when
  *  `keepHash` is false, or null. */
@@ -41,8 +41,8 @@ export function parseFeed(body: string, source: Pick<Source, 'url'>): RawItem[] 
     const date = parseDate(tag(xml, 'pubDate') || tag(xml, 'published') || tag(xml, 'dc:date') || tag(xml, 'updated'));
     const title = plain(tag(xml, 'title'));
     if (!url || !date || !title) continue;
-    const tags = [...xml.matchAll(/<category\b([^<>]*?)(?:\/>|>([\s\S]*?)<\/category>)/gi)]
-      .map((c) => plain((c[2] ?? '').replace(/<!\[CDATA\[|\]\]>/g, '') || (/term=["']([^"']+)["']/i.exec(c[1] ?? '')?.[1] ?? '')).toLowerCase())
+    const tags = enclosed(xml, /<category\b([^<>]*?)(\/>|>)/i, /<\/category>/i, (c) => c[2] === '/>')
+      .map(([c, inner]) => plain((inner ?? '').replace(/<!\[CDATA\[|\]\]>/g, '') || (/term=["']([^"']+)["']/i.exec(c[1] ?? '')?.[1] ?? '')).toLowerCase())
       .filter(Boolean);
     const summary = plain(tag(xml, 'description') || tag(xml, 'summary') || tag(xml, 'content:encoded') || tag(xml, 'content'));
     out.push({ url, title, summary: clip(summary), ...date, tags });

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { accept, canonical, reworded, toEntry } from '../src/collect.ts';
+import { fileURLToPath } from 'node:url';
+import { accept, canonical, get, reworded, toEntry } from '../src/collect.ts';
 import { datedBlocks, deepseekUpdates, firstSentence, googleChangelog, grokNotes, mintlifyUpdates, SOURCES } from '../src/sources.ts';
 
 const NOW = Date.UTC(2026, 11, 17) / 1000;
@@ -57,6 +59,177 @@ test('Grok release notes: the year comes from the headings', () => {
   const items = grokNotes(html, { url: 'https://docs.grok.com/developers/release-notes' });
   assert.equal(new Date(items[1].published * 1000).toISOString().slice(0, 10), '2025-12-09');
   assert.deepEqual([items[0].summary, items[0].url], ['Text', 'https://docs.grok.com/developers/release-notes#a']);
+});
+
+test('redirects: followed on the same host, refused off it, off https, past five, or with a body to another host', async () => {
+  const real = globalThis.fetch;
+  const calls = [];
+  const serve = (route) => {
+    calls.length = 0;
+    globalThis.fetch = async (url, init) => {
+      calls.push([url, init.method ?? 'GET', init.body, init.redirect]);
+      const [status, location] = route(new URL(url));
+      return new Response(status === 200 ? 'list' : null, { status, headers: location ? { location } : {} });
+    };
+  };
+  try {
+    serve((u) => (u.pathname === '/x' ? [301, '/y'] : [200]));
+    assert.equal(await (await get('https://openai.com/x', source)).text(), 'list');
+    assert.deepEqual(calls.map((c) => [c[0], c[3]]), [['https://openai.com/x', 'manual'], ['https://openai.com/y', 'manual']]);
+    serve(() => [302, 'https://elsewhere.test/x']);
+    await assert.rejects(get('https://openai.com/x', source), /redirected to elsewhere\.test/);
+    serve(() => [301, 'http://openai.com/y']);
+    await assert.rejects(get('https://openai.com/x', source), /not https/);
+    serve(() => [302, '/x']);
+    await assert.rejects(get('https://openai.com/x', source), /more than 5 redirects/);
+    assert.equal(calls.length, 6);
+    const post = { ...source, post: '{"page":1}' };
+    serve((u) => (u.pathname === '/x' ? [307, 'https://news.openai.com/x'] : [200]));
+    await assert.rejects(get('https://openai.com/x', post), /307 to news\.openai\.com would send the request body/);
+    serve((u) => (u.pathname === '/x' ? [308, '/y'] : [200]));
+    await get('https://openai.com/x', post);
+    assert.deepEqual(calls.map((c) => [c[1], c[2]]), [['POST', '{"page":1}'], ['POST', '{"page":1}']]);
+    serve((u) => (u.pathname === '/x' ? [303, 'https://news.openai.com/y'] : [200]));
+    await get('https://openai.com/x', post);
+    assert.deepEqual(calls.map((c) => [c[1], c[2]]), [['POST', '{"page":1}'], ['GET', undefined]]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+/** Milliseconds a source's parser takes over 20,000 openers that never
+ *  close, between `before` and `after` when they are given. */
+const unclosed = (id, opener, [before, after] = ['', '']) => {
+  const s = SOURCES.find((x) => x.id === id);
+  const began = performance.now();
+  s.parse(before + opener.repeat(20_000) + after, s);
+  return performance.now() - began;
+};
+
+test('try-sources reads a followed address with the collector\'s status and redirect checks', () => {
+  const list = 'https://docs.cartesia.ai/changelog/2026/rss.xml';
+  const feed = `<rss><channel><item><title>Sonic-3 is generally available</title><link>https://docs.cartesia.ai/changelog/2026#sonic-3</link><pubDate>${new Date(Date.now() - 2 * 86400000).toUTCString()}</pubDate></item></channel></rss>`;
+  const run = (routes) => {
+    const all = { 'https://docs.cartesia.ai/llms.txt': { body: 'https://docs.cartesia.ai/changelog/2026' }, ...routes };
+    const stub = `const routes = ${JSON.stringify(all)}; globalThis.fetch = async (url) => { const r = routes[url] ?? { status: 404 }; return new Response(r.body ?? null, { status: r.status ?? 200, headers: r.location ? { location: r.location } : {} }); };`;
+    const args = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--import', `data:text/javascript,${encodeURIComponent(stub)}`, 'scripts/try-sources.mjs', 'cartesia-changelog'];
+    return spawnSync(process.execPath, args, { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' }).stdout;
+  };
+  assert.match(run({ [list]: { status: 301, location: 'https://docs.cartesia.ai/changelog/2026/feed.xml' }, 'https://docs.cartesia.ai/changelog/2026/feed.xml': { body: feed } }), /^ok cartesia-changelog: 1 parsed, 1 kept/m);
+  assert.match(run({ [list]: { status: 302, location: 'https://elsewhere.test/rss.xml' } }), /^FAIL cartesia-changelog: redirected to elsewhere\.test/m);
+  assert.match(run({ [list]: { status: 404 } }), /^FAIL cartesia-changelog: HTTP 404 for the list/m);
+});
+
+test('OpenAI safety and alignment: 20,000 unclosed links are read in under a second', () => {
+  assert.ok(unclosed('openai-alignment', '<a href="/safety-alignment/a/">') < 1000);
+  assert.ok(unclosed('openai-alignment', '<time dateTime="2026-12-01">', ['<a href="/safety-alignment/a/">', '</a>']) < 1000);
+  // one tag that never ends, with an address in every attribute
+  assert.ok(unclosed('openai-alignment', 'href="/safety-alignment/a/" ', ['<a ', '']) < 1000);
+});
+
+test('SpaceXSI news: 20,000 unclosed rows or cards are read in under a second', () => {
+  assert.ok(unclosed('spacexsi-news', '<a data-track="news.previous" href="/news/a">') < 1000);
+  assert.ok(unclosed('spacexsi-news', '<a data-track="news.card" href="/news/a">') < 1000);
+  assert.ok(unclosed('spacexsi-news', '<span class="text-pretty text-lg font-medium">A title that runs on for a while', ['<a data-track="news.previous" href="/news/a">', '</a>']) < 1000);
+  assert.ok(unclosed('spacexsi-news', '<span class="sr-only">: A title that runs on for a while, as titles do', ['<a data-track="news.card" href="/news/a">', '</a>']) < 1000);
+  // each card is dated by the time element before it, found without rereading the page
+  assert.ok(unclosed('spacexsi-news', '<time dateTime="2026-12-01"><a data-track="news.card" href="/news/a"></a>') < 1000);
+  // one tag that never ends, and fields that never end inside a row
+  assert.ok(unclosed('spacexsi-news', ' href="/news/a"', ['<a data-track="news.previous"', '']) < 1000);
+  assert.ok(unclosed('spacexsi-news', ' href="/news/a"', ['<a data-track="news.card"', '']) < 1000);
+  assert.ok(unclosed('spacexsi-news', 'text-pretty ', ['<a data-track="news.previous" href="/news/a">', '</a>']) < 1000);
+  assert.ok(unclosed('spacexsi-news', 'md:pr-4">', ['<a data-track="news.previous" href="/news/a">', '</a>']) < 1000);
+});
+
+test('Gemini app release notes: 20,000 unclosed summaries are read in under a second', () => {
+  assert.ok(unclosed('google-app', '<p><b>What:</b> A change described at some length', ['<h2 class="_releaseNoteCardTitle">2026.12.01<h3 class="_featureTitle">T</h3>', '']) < 1000);
+});
+
+test('Grok news: 20,000 unclosed links are read in under a second', () => {
+  assert.ok(unclosed('spacexsi-grok', '<a data-track="news.list.x" href="/news/a">') < 1000);
+  assert.ok(unclosed('spacexsi-grok', ' href="', ['<a data-track="news.list.x"', '']) < 1000);
+  assert.ok(unclosed('spacexsi-grok', ' href="/news/a"', ['<a data-track="news.list.x"', '']) < 1000);
+});
+
+test('MiniMax news: 20,000 unclosed cards are read in under a second', () => {
+  assert.ok(unclosed('minimax-news', '<a aria-label="A" href="https://www.minimax.io/news/a"><article>') < 1000);
+  assert.ok(unclosed('minimax-news', '<p class="summary">A summary that runs on for a while, as summaries do', ['<a aria-label="A" href="https://www.minimax.io/news/a"><article>', '</article>']) < 1000);
+  assert.ok(unclosed('minimax-news', 'aria-label="A" ', ['<a ', '']) < 1000);
+  assert.ok(unclosed('minimax-news', 'aria-label="A" href="https://www.minimax.io/news/a" ', ['<a ', '']) < 1000);
+});
+
+test('MiniMax model notes: 20,000 unclosed link addresses are read in under a second', () => {
+  assert.ok(unclosed('minimax-models', '#### December 1, 2026\n\n> [card] [A](https://www.minimax.io/a\n') < 1000);
+});
+
+test('Kimi lists: 20,000 addresses in one object without a date are read in under a second', () => {
+  const object = ['<script>self.__next_f.push([1,"{\\"id\\":\\"a\\",\\"title\\":\\"T\\",\\"description\\":\\"D\\"', '"])</script>'];
+  assert.ok(unclosed('kimi-blog', ',\\"href\\":\\"/a\\"', object) < 1000);
+  assert.ok(unclosed('kimi-news', ',\\"href\\":\\"/a\\"', object) < 1000);
+});
+
+test('PixVerse and Cartesia: 20,000 posts without an address or a date are read in under a second', () => {
+  const island = ['<astro-island props="', '"></astro-island>'];
+  assert.ok(unclosed('pixverse-news', '&quot;date&quot;:&quot;Dec. 1, 2026&quot;,&quot;title&quot;:&quot;T&quot;,', island) < 1000);
+  assert.ok(unclosed('cartesia-blog', '&quot;href&quot;:&quot;/blog/a&quot;,&quot;title&quot;:&quot;T&quot;,&quot;excerpt&quot;:&quot;E&quot;,', island) < 1000);
+});
+
+/** Milliseconds a source's parser takes over 4 MB, the most the collector
+ *  reads, of 12,000-character cards: `start`, then `opener` repeated without
+ *  a close, then `end`. A card's length bounds each search, so only a whole
+ *  page shows the cost. */
+const filled = (id, start, opener, end = '') => {
+  const s = SOURCES.find((x) => x.id === id);
+  const card = start + opener.repeat(Math.floor((12_000 - start.length - end.length) / opener.length)) + end;
+  const page = card.repeat(Math.floor(4_000_000 / card.length));
+  const began = performance.now();
+  s.parse(page, s);
+  return performance.now() - began;
+};
+
+/** For each card list, where a card starts and a field's opener that never
+ *  closes: a tag that never ends, or an element that never ends. */
+const FIELDS = [
+  ['celeris-blog', '<a class="post-row" href="/a">', '<h1>'],
+  ['assemblyai-changelog', '<article id="a" href="#a">', '<h2></span>'],
+  ['assemblyai-changelog', '<article id="a" href="#a">', 'class="changelog-summary-line '],
+  ['assemblyai-changelog', '<article id="a" href="#a">', 'class="changelog-summary-line">'],
+  ['periodic-labs-news', '<a href="./news/a">', '<p>'],
+  ['periodic-labs-news', '<a href="./news/a">', '</p>'],
+  ['odyssey-writing', '<a href="./a">', '<p>'],
+  ['deep-cogito-research', '<a href="/research/a">', '_date__ '],
+  ['deep-cogito-research', '<a href="/research/a">', 'blogTitle '],
+  ['deep-cogito-research', '<a href="/research/a">', 'blogSubTitle '],
+  ['resemble-ai-blog', '<a data-category="a" href="/a">', 'text-xl '],
+  ['sensetime-news', '<a class="NewsCenter_card__a" href="/a">', '_cardTitle__ '],
+  ['sensetime-news', '<a class="NewsCenter_card__a" href="/a">', '_cardSummary__ '],
+  ['soket-ai-news', '<a class="BlogIndex_a" href="/a">', 'blog_description '],
+  ['twelve-labs-releases', '<p class="gal-card__meta" href="/a">', 'class="gal-card__sum" '],
+  ['twelve-labs-releases', '<p class="gal-card__meta" href="/a">', 'class="gal-card__sum">'],
+  ['humans-blog', '<a class="post" href="/a">', '<p>'],
+  ['pleias-blog', '<a class="pcard" href="/a">', '<b>'],
+  ['boson-ai-blog', '<article href="/blog/a">', '</h1><p>'],
+  ['openbmb-news', '<li><time href="/a">', '<strong>'],
+  ['apodex-blog', '<time datetime="2026-12-01" href="./blog/a">', '<h2>'],
+];
+
+for (const [id, start, opener] of FIELDS) {
+  test(`${id}: a 4 MB page of cards full of ${JSON.stringify(opener.trim())} is read in under a second`, () => {
+    assert.ok(filled(id, start, opener) < 1000);
+  });
+}
+
+test('NVIDIA Nemotron: a 4 MB page of cards whose title tag never ends is read in under a second', () => {
+  assert.ok(filled('nvidia-nemotron', '<article href="/a"><a ', 'rel="permalink" ') < 1000);
+});
+
+test('Meta research: a 4 MB page of cards with unclosed links or headings is read in under a second', () => {
+  assert.ok(filled('meta-research', '<a ', 'href="/blog/a" ', '</a>') < 1000);
+  assert.ok(filled('meta-research', '<a href="/blog/a"><div class="metadata"><time dateTime="2026-12-01">x</time>', '<h2>', '</a>') < 1000);
+});
+
+test('Grok release notes: a 4 MB page of unclosed notes is read in under a second', () => {
+  assert.ok(filled('spacexsi-api', '', '<h3 id="a"></h3><p>') < 1000);
 });
 
 test('a reworded changelog line keeps its stored id', () => {

@@ -9,7 +9,7 @@ import { HUBS } from './sources/hubs.ts';
 import { PAGES_A } from './sources/pages-a.ts';
 import { PAGES_B } from './sources/pages-b.ts';
 import type { RawItem, Source } from './types.ts';
-import { parseDate, plain, plainMarkdown, drop } from './util.ts';
+import { parseDate, plain, plainMarkdown, drop, enclosed } from './util.ts';
 
 export { firstSentence, mintlifyUpdates };
 
@@ -68,10 +68,9 @@ const OPENAI_STORY = /^(?!.*\bOpenAI (?:and|expands|extends|acquires|joins)\b)\S
 
 function openaiAlignment(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const m of drop(body, /<script\b/, /<\/script>/).matchAll(/<a [^<>]*href="(\/safety-alignment\/[^"/]+\/)"[^<>]*>([\s\S]*?)<\/a>/g)) {
-    const inner = m[2] ?? '';
+  for (const [m, inner = ''] of enclosed(drop(body, /<script\b/, /<\/script>/), /<a (?=[^<>]*href="(\/safety-alignment\/[^"/]+\/)")[^<>]*>/, /<\/a>/)) {
     const date = /<time dateTime="(\d{4}-\d\d-\d\d)/i.exec(inner)?.[1] ?? '';
-    const texts = [...inner.replace(/<time[\s\S]*?<\/time>/gi, '').matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
+    const texts = [...drop(inner, /<time/i, /<\/time>/i).matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
     out.push(item({ url: m[1] ?? '', title: texts[0] ?? '', date, summary: texts[1] ?? '' }, source.url));
   }
   return present(out);
@@ -141,7 +140,7 @@ export function datedBlocks(body: string, source: Pick<Source, 'url'>): RawItem[
 
 function minimaxModels(body: string, source: Pick<Source, 'url'>): RawItem[] {
   return present(
-    [...body.matchAll(/^#### (.+)\n\n> \[card\] \[([^\]]+)\]\(([^)]+)\)\n>\n((?:> ?.*\n?)+)/gm)].map((m) =>
+    [...body.matchAll(/^#### (.+)\n\n> \[card\] \[([^\]]+)\]\(([^)\n]+)\)\n>\n((?:> ?.*\n?)+)/gm)].map((m) =>
       item({ url: m[3] ?? '', title: m[2] ?? '', date: m[1] ?? '', summary: plainMarkdown((m[4] ?? '').replace(/^> ?/gm, '')) }, source.url),
     ),
   );
@@ -156,33 +155,35 @@ function texts(html: string): string[] {
 export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const html = drop(body, /<!--/, /-->/);
   const out: (RawItem | null)[] = [];
-  for (const m of html.matchAll(/<a data-track="news\.previous"[^<>]*href="(\/news\/[^"]+)"[^<>]*>([\s\S]*?)<\/a>/g)) {
-    const row = m[2] ?? '';
+  for (const [m, row = ''] of enclosed(html, /<a data-track="news\.previous"(?=[^<>]*href="(\/news\/[^"]+)")[^<>]*>/, /<\/a>/)) {
     out.push(
       item(
         {
           url: m[1] ?? '',
-          title: /text-pretty[^"]*">([\s\S]*?)<\/span>/.exec(row)?.[1] ?? '',
+          title: enclosed(row, /text-pretty(?:(?!text-pretty)[^"])*">/, /<\/span>/)[0]?.[1] ?? '',
           date: /<time dateTime="([\d-]+)"/i.exec(row)?.[1] ?? '',
-          tags: [plain(/md:pr-4">([^<]+)</.exec(row)?.[1] ?? '').toLowerCase()].filter(Boolean),
+          tags: [plain(/md:pr-4">((?:(?!md:pr-4">)[^<])+)</.exec(row)?.[1] ?? '').toLowerCase()].filter(Boolean),
         },
         source.url,
       ),
     );
   }
   // the newest posts are cards, each dated by the time element before it
-  for (const m of html.matchAll(/<a data-track="news\.(?!previous)[a-z]+"[^<>]*href="(\/news\/[^"]+)"[^<>]*>([\s\S]*?)<\/a>/g)) {
-    const before = [...html.slice(0, m.index).matchAll(/<time dateTime="([\d-]+)"/gi)].at(-1)?.[1] ?? '';
-    const own = /<time dateTime="([\d-]+)"/i.exec(m[2] ?? '')?.[1];
-    out.push(item({ url: m[1] ?? '', title: /sr-only">: ([\s\S]*?)<\/span>/.exec(m[2] ?? '')?.[1] ?? '', date: own ?? before }, source.url));
+  const times = /<time dateTime="([\d-]+)"/gi;
+  let time = times.exec(html);
+  let before = '';
+  for (const [m, card = ''] of enclosed(html, /<a data-track="news\.(?!previous)[a-z]+"(?=[^<>]*href="(\/news\/[^"]+)")[^<>]*>/, /<\/a>/)) {
+    for (; time && time.index + time[0].length <= m.index; time = times.exec(html)) before = time[1] ?? '';
+    const own = /<time dateTime="([\d-]+)"/i.exec(card)?.[1];
+    out.push(item({ url: m[1] ?? '', title: enclosed(card, /sr-only">: /, /<\/span>/)[0]?.[1] ?? '', date: own ?? before }, source.url));
   }
   return present(out);
 }
 
 export function grokNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const m of body.matchAll(/<a data-track="news\.(list|card|featured)\.[^"]*"[^<>]*? href="([^"]+)"[^<>]*>([\s\S]*?)<\/a>/g)) {
-    const t = texts(`>${m[3] ?? ''}<`);
+  for (const [m, inner = ''] of enclosed(body, /<a data-track="news\.(list|card|featured)\.[^"]*"(?=[^<>]*? href="([^"]+)")[^<>]*>/, /<\/a>/)) {
+    const t = texts(`>${inner}<`);
     const at = t.findIndex((x) => /^\d{1,2} [A-Z][a-z]{2} 20\d\d$/.test(x));
     if (at < 0) continue;
     const rest = t.filter((x, i) => i !== at && !/^(?:Read|read|\d+ min)$/.test(x));
@@ -202,7 +203,7 @@ export function grokNotes(body: string, source: Pick<Source, 'url'>): RawItem[] 
   let month = 12;
   let day = '';
   const token =
-    /<h2 id="[^"]+"[^<>]*>([\s\S]{0,2000}?)<\/h2>|<div class="relative">([A-Z][a-z]+ \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^<>]*>([\s\S]{0,2000}?)<\/h3>(?:\s|<\/span>)*(?:<p[^<>]*>([\s\S]{0,20000}?)<\/p>)?/g;
+    /<h2 id="[^"]+"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h2>|<div class="relative">([A-Z][a-z]+ \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h3>(?:\s|<\/span>)*(?:<p[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,20000}?)<\/p>)?/g;
   for (const m of body.matchAll(token)) {
     if (m[1] !== undefined) {
       const head = /^([A-Z][a-z]+)(?: (\d{4}))?/.exec(plain(m[1]));
@@ -226,7 +227,7 @@ function metaResearch(body: string, source: Pick<Source, 'url'>): RawItem[] {
     parsePattern(
       card.slice(-12_000),
       source.url,
-      /<a [^<>]*href="(?<url>\/blog\/[^"]+)"[^<>]*><div class="[^"]*metadata"><time dateTime="(?<date>\d{4}-\d\d-\d\d)">[^<]*<\/time>[\s\S]*?<h[23][^<>]*>(?<title>[\s\S]*?)<\/h[23]>(?:<p[^<>]*>(?<summary>[\s\S]*?)<\/p>)?/g,
+      /<a (?=[^<>]*href="(?<url>\/blog\/[^"]+)")[^<>]*><div class="[^"]*metadata"><time dateTime="(?<date>\d{4}-\d\d-\d\d)">[^<]*<\/time>(?:(?!<h[23])[\s\S])*<h[23][^<>]*>(?<title>(?:(?!<h[23])[\s\S])*?)<\/h[23]>(?:<p[^<>]*>(?<summary>(?:(?!<h[23])[\s\S])*?)<\/p>)?/g,
     ),
   );
 }
@@ -250,7 +251,7 @@ function geminiApp(body: string, source: Pick<Source, 'url'>): RawItem[] {
     const date = /^(\d{4}\.\d\d\.\d\d)/.exec(card)?.[1] ?? '';
     for (const f of card.split(/<h3 class="_featureTitle[^"]*">/).slice(1)) {
       const title = plain(f.split('</h3>')[0] ?? '');
-      out.push(item({ url: textAt(source.url, title), key: slug(`${date} ${title}`), title, date, summary: /<b>What:<\/b>([\s\S]*?)<\/p>/.exec(f)?.[1] ?? '' }, source.url));
+      out.push(item({ url: textAt(source.url, title), key: slug(`${date} ${title}`), title, date, summary: enclosed(f, /<b>What:<\/b>/, /<\/p>/)[0]?.[1] ?? '' }, source.url));
     }
   }
   return present(out);
@@ -269,7 +270,7 @@ const kimiList = (dateKey: string) => (body: string): RawItem[] =>
   parsePattern(
     flight(body),
     'https://www.kimi.com/',
-    new RegExp(`\\{"id":"[^"]+","title":"(?<title>[^"]+)","description":"(?<summary>(?:[^"\\\\]|\\\\.)*)"[^{}]*?"href":"(?<url>[^"]+)"[^{}]*?"${dateKey}":"(?<date>\\d{4}-\\d\\d-\\d\\d)"`, 'g'),
+    new RegExp(`\\{"id":"[^"]+","title":"(?<title>[^"]+)","description":"(?<summary>(?:[^"\\\\]|\\\\.)*)"(?:(?!"href":")[^{}])*?"href":"(?<url>[^"]+)"[^{}]*?"${dateKey}":"(?<date>\\d{4}-\\d\\d-\\d\\d)"`, 'g'),
     { json: true },
   );
 
@@ -295,15 +296,14 @@ function zhipu(body: string): RawItem[] {
 
 function minimaxInvestor(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
-  for (const m of body.matchAll(/<a [^<>]*aria-label="([^"]+)"[^<>]*href="(https:\/\/www\.minimax\.io\/(?:blog|news)\/[^"]+)"><article([\s\S]*?)<\/article>/g)) {
-    const card = m[3] ?? '';
+  for (const [m, card = ''] of enclosed(body, /<a (?=[^<>]*aria-label="([^"]+)")[^<>]*href="(https:\/\/www\.minimax\.io\/(?:blog|news)\/[^"]+)"><article/, /<\/article>/)) {
     out.push(
       item(
         {
           url: m[2] ?? '',
           title: m[1] ?? '',
           date: plain(/<time[^<>]*>([^<]+)<\/time>/.exec(card)?.[1] ?? ''),
-          summary: /<p [^<>]*>([\s\S]*?)<\/p>/.exec(card)?.[1] ?? '',
+          summary: enclosed(card, /<p [^<>]*>/, /<\/p>/)[0]?.[1] ?? '',
           // the blog is technical; the rest is company news
           tags: />Blog<\/span>/.test(card) ? ['research'] : [],
         },

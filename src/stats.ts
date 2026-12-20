@@ -67,9 +67,15 @@ const FEED_CRAWLER =
 
 export const isFeedCrawler = (ua: string | null): boolean => !ua || ua.length < 6 || FEED_CRAWLER.test(ua);
 
+/** Feed services whose user agent reports how many people subscribe. */
+const SERVICES = new Set(['Feedly', 'NewsBlur', 'Inoreader', 'Feedbin', 'theoldreader.com']);
+
 /** The subscriber count a feed service puts in its user agent: Feedly's
- *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers". */
+ *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers",
+ *  Feedbin's "10 subscribers", The Old Reader's "247 subscribers". Any other
+ *  reader counts once, whatever its user agent says. */
 export function subscribersOf(ua: string | null): number | null {
+  if (!SERVICES.has(readerOf(ua))) return null;
   const m = /(\d[\d,]*)\s+(?:subscribers?|readers?)\b/i.exec(ua ?? '');
   if (!m) return null;
   const n = Number((m[1] ?? '').replace(/,/g, ''));
@@ -128,9 +134,37 @@ export function pagePath(raw: string): string | null {
   return `/${toQuery(parseFilters(url.searchParams))}`.slice(0, 300);
 }
 
+/** A feed's address as counted: its filters in one order, without the
+ *  search words, as pagePath does for pages. */
+export const feedPath = (url: URL): string => `${url.pathname}${toQuery({ ...parseFilters(url.searchParams), q: '' })}`;
+
+/** Largest beacon body read, in bytes. */
+export const MAX_HIT = 4096;
+
+/** The beacon's body, or null when it is over MAX_HIT bytes. A larger body
+ *  is refused by its stated length, or read no further than the limit. */
+export async function readHit(request: Request): Promise<string | null> {
+  if (Number(request.headers.get('content-length')) > MAX_HIT) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let size = 0;
+  let out = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return out + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_HIT) {
+      await reader.cancel();
+      return null;
+    }
+    out += decoder.decode(value, { stream: true });
+  }
+}
+
 /** What a page's beacon sends: the address and the referrer. */
 export function parseHit(body: string): { path: string; referrer: string | null } | null {
-  if (body.length > 4096) return null;
+  if (body.length > MAX_HIT) return null;
   const params = new URLSearchParams(body);
   const path = pagePath(params.get('p') ?? '');
   return path ? { path, referrer: params.get('r') || null } : null;
@@ -142,6 +176,25 @@ export function parseHit(body: string): { path: string; referrer: string | null 
 export async function visitorCode(secret: string, day: string, ip: string, ua: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${secret}|${day}|${ip}|${ua}`));
   return [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The client a rate limit counts: the IPv4 address, or the /64 network of
+ *  an IPv6 address, since one connection usually holds a whole /64. */
+export function clientKey(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  const [head = '', tail] = ip.toLowerCase().replace(/%.*$/, '').split('::');
+  const groups = (s: string): string[] => (s ? s.split(':') : []);
+  // a trailing dotted IPv4 part fills two groups
+  const width = (gs: string[]): number => gs.reduce((n, g) => n + (g.includes('.') ? 2 : 1), 0);
+  const left = groups(head);
+  const right = tail === undefined ? [] : groups(tail);
+  const full = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - width(left) - width(right))).fill('0'), ...right];
+  return `${full.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
+}
+
+/** Whether a client is still under its limit. Without the binding, it is. */
+export async function underLimit(limiter: RateLimit | undefined, ip: string): Promise<boolean> {
+  return !limiter || (await limiter.limit({ key: clientKey(ip) })).success;
 }
 
 /** Stores a visit unless the same visitor already counted for that path today. */
@@ -163,9 +216,11 @@ const sourceName = (id: string): string => {
   return s ? `${LAB_BY_ID.get(s.lab)?.name ?? s.lab}, ${s.name}` : id;
 };
 
-/** Sources that are still followed and have not been read for a day. */
+/** Sources that are still followed and have not been read for a day. A run
+ *  cut short after a source is marked leaves it `ok` with no error, so the
+ *  last good read decides, not the flag. */
 const broken = (states: Map<string, SourceState>, now: number): SourceState[] =>
-  [...states.values()].filter((s) => !s.ok && SOURCES.some((x) => x.id === s.source) && (s.lastOk ?? 0) < now - DAY).sort((a, b) => (b.lastOk ?? 0) - (a.lastOk ?? 0));
+  [...states.values()].filter((s) => SOURCES.some((x) => x.id === s.source) && (s.lastOk ?? 0) < now - DAY).sort((a, b) => (b.lastOk ?? 0) - (a.lastOk ?? 0));
 
 const line = (s: SourceState): string => `- ${sourceName(s.source)}: ${s.error ?? 'failing'}. Last read ${s.lastOk ? isoDay(s.lastOk) : 'never'}.`;
 

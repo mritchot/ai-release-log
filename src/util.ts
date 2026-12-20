@@ -50,6 +50,42 @@ export function drop(text: string, open: RegExp, close: RegExp, by = ''): string
   return out + text.slice(at);
 }
 
+/** Each match of `open` that `close` follows, with the text between, read in
+ *  one pass. This is what `/open([\s\S]*?)close/g` finds when `open` can
+ *  match only one way at a given place. When it can match more than one way,
+ *  the pattern tries the other ways if no close follows the first; this takes
+ *  the first match of `open` and moves on. The pattern also rescans the rest
+ *  of the page for every opener that never closes; here the search for
+ *  `close` is remembered, so the cost of a broken page rests on `open` and
+ *  `close` alone. An opener for which `alone` is true needs no close and has
+ *  no text. */
+export function enclosed(text: string, open: RegExp, close: RegExp, alone: (m: RegExpExecArray) => boolean = () => false): [RegExpExecArray, string | undefined][] {
+  const from = new RegExp(open.source, `${open.flags.replace('g', '')}g`);
+  const to = new RegExp(close.source, `${close.flags.replace('g', '')}g`);
+  const out: [RegExpExecArray, string | undefined][] = [];
+  // `next` is the first close at or after `after`, or null when there is none
+  let after = Infinity;
+  let next: RegExpExecArray | null = null;
+  for (let m = from.exec(text); m; m = from.exec(text)) {
+    if (alone(m)) {
+      out.push([m, undefined]);
+      continue;
+    }
+    const end = from.lastIndex;
+    if (end < after || (next !== null && next.index < end)) {
+      to.lastIndex = after = end;
+      next = to.exec(text);
+    }
+    if (!next) {
+      from.lastIndex = m.index + 1;
+      continue;
+    }
+    out.push([m, text.slice(end, next.index)]);
+    from.lastIndex = next.index + next[0].length;
+  }
+  return out;
+}
+
 /** HTML or Markdown source as one line of plain text. */
 export function plain(html: string): string {
   return hyphens(decodeEntities(

@@ -37,7 +37,7 @@ export function canonical(url: string): string {
 export const identity = (item: RawItem, source: Pick<Source, 'id'>): string => (item.key ? `${source.id}|${item.key}` : canonical(item.url));
 
 /** Whether an address is on one of the source's hosts, or below one. */
-function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
+export function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
   const { hostname } = new URL(url);
   return source.hosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 }
@@ -155,16 +155,41 @@ async function read(res: Response): Promise<string> {
   }
 }
 
-/** Reads an address of the source. A redirect to another site is refused. */
-async function get(url: string, source: Source, headers: Record<string, string> = {}): Promise<Response> {
-  const post = url === source.url && source.post ? { method: 'POST', body: source.post } : {};
-  const type: Record<string, string> = source.post ? { 'content-type': 'application/json' } : {};
-  const res = await fetch(url, { ...post, headers: { 'user-agent': USER_AGENT, accept: '*/*', ...type, ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (res.url && new URL(res.url).hostname !== new URL(url).hostname && !onHost(res.url, source)) {
+/** Redirects followed for one address. */
+const MAX_REDIRECTS = 5;
+const REDIRECT = new Set([301, 302, 303, 307, 308]);
+
+/** Reads an address of the source. Redirects are followed one at a time, at
+ *  most five, and each must stay on https and on the host first asked or one
+ *  of the source's hosts. */
+export async function get(url: string, source: Source, headers: Record<string, string> = {}): Promise<Response> {
+  const first = new URL(url).hostname;
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  let at = new URL(url);
+  let body = url === source.url ? source.post : undefined;
+  for (let hop = 0; ; hop += 1) {
+    const post = body === undefined ? {} : { method: 'POST', body };
+    const type: Record<string, string> = body === undefined ? {} : { 'content-type': 'application/json' };
+    const res = await fetch(at.href, { ...post, headers: { 'user-agent': USER_AGENT, accept: '*/*', ...type, ...headers }, redirect: 'manual', signal });
+    const location = res.headers.get('location');
+    if (!REDIRECT.has(res.status) || location === null) return res;
     await res.body?.cancel();
-    throw new Error(`redirected to ${new URL(res.url).hostname}`);
+    if (hop === MAX_REDIRECTS) throw new Error(`more than ${MAX_REDIRECTS} redirects`);
+    let next: URL;
+    try {
+      next = new URL(location, at);
+    } catch {
+      throw new Error('redirected to a malformed address');
+    }
+    if (next.protocol !== 'https:') throw new Error(`redirected to ${next.protocol}//${next.hostname}, not https`);
+    if (next.hostname !== first && !onHost(next.href, source)) throw new Error(`redirected to ${next.hostname}`);
+    if (body !== undefined) {
+      // 307 and 308 send the body again, so only to the host that had it
+      if (res.status !== 307 && res.status !== 308) body = undefined;
+      else if (next.hostname !== at.hostname) throw new Error(`a ${res.status} to ${next.hostname} would send the request body there`);
+    }
+    at = next;
   }
-  return res;
 }
 
 interface Answer {

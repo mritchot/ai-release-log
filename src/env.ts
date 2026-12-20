@@ -15,6 +15,10 @@ export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
   /** The Application Audience tag of the Access application on /stats/. */
   ACCESS_AUD?: string;
+  /** Page views counted per client a minute. Unset, every view is counted. */
+  HIT_LIMIT?: RateLimit;
+  /** Feed reads counted per client a minute. Unset, every read is counted. */
+  FEED_LIMIT?: RateLimit;
   /** "1" in local development: mail is printed, not sent. */
   DEV?: string;
 }

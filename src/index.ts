@@ -8,14 +8,14 @@ import { classify } from './classify.ts';
 import { FAMILY_BY_ID, topics } from './families.ts';
 import { atom, feedItems, rss } from './feeds.ts';
 import { LAB_BY_ID, SOURCES } from './labs.ts';
-import { applyFilters, countOptions, parseFilters, resolve, toQuery, topicOptions, unknownFilter } from './filter.ts';
+import { applyFilters, countOptions, parseFilters, resolve, topicOptions, unknownFilter } from './filter.ts';
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound, renderStats } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
 import { send } from './email.ts';
 import { SITE_ORIGIN } from './site.ts';
 import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
-import { browserOf, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, record, referrerHost, sourceAlert, statsData, subscribersOf, type Visit, weeklyReport } from './stats.ts';
+import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, underLimit, type Visit, weeklyReport } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -82,13 +82,25 @@ const lastCheck = (states: Map<string, SourceState>): number | null => Math.max(
  *  report and pruning of old visits. 01:00 UTC is 09:00 in Singapore. */
 const DAILY = '0 1 * * *';
 
+/** One step of the daily run. A failure is logged and the next step runs. */
+async function step(name: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    console.error(`daily ${name}`, err);
+  }
+}
+
 async function daily(env: Env, now: number): Promise<void> {
-  const states = await loadStates(env.DB);
   const site = env.SITE_URL.replace(/\/$/, '');
-  const alert = sourceAlert(states, now, site);
-  if (alert) await send(env, alert, new Date(now * 1000));
-  if (new Date(now * 1000).getUTCDay() === 4) await send(env, await weeklyReport(env.DB, states, now, site), new Date(now * 1000));
-  await prune(env.DB, now);
+  const at = new Date(now * 1000);
+  await step('prune', () => prune(env.DB, now));
+  const states = loadStates(env.DB);
+  await step('alert', async () => {
+    const alert = sourceAlert(await states, now, site);
+    if (alert) await send(env, alert, at);
+  });
+  if (at.getUTCDay() === 4) await step('report', async () => send(env, await weeklyReport(env.DB, await states, now, site), at));
 }
 
 const countryOf = (request: Request): string | null => {
@@ -111,7 +123,10 @@ async function hit(request: Request, body: string, env: Env, url: URL): Promise<
   const report = parseHit(body);
   if (!report) return;
   const visit: Visit = { ts: Math.floor(Date.now() / 1000), kind: 'page', path: report.path, referrer: referrerHost(report.referrer, url.hostname), browser: browserOf(ua, hints), country: countryOf(request) };
-  await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
+  const ip = request.headers.get('cf-connecting-ip') ?? '';
+  // each new user agent is a new row, so the rows one client adds are capped
+  if (!(await underLimit(env.HIT_LIMIT, ip))) return;
+  await record(env.DB, env.VISITOR_SALT, visit, ip, ua ?? '');
 }
 
 /** One feed reader, once a day per feed address. A crawler, or a person
@@ -121,7 +136,10 @@ async function countFeed(request: Request, env: Env, path: string, now: number):
   const ua = request.headers.get('user-agent');
   if (isFeedCrawler(ua) || request.headers.get('sec-fetch-dest') === 'document') return;
   const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request), subscribers: subscribersOf(ua) };
-  await record(env.DB, env.VISITOR_SALT, visit, request.headers.get('cf-connecting-ip') ?? '', ua ?? '');
+  const ip = request.headers.get('cf-connecting-ip') ?? '';
+  // over the limit the feed is still served; only the count is skipped
+  if (!(await underLimit(env.FEED_LIMIT, ip))) return;
+  await record(env.DB, env.VISITOR_SALT, visit, ip, ua ?? '');
 }
 
 /** stats.aireleaselog.com: the author's stats page, behind Access. Nothing
@@ -155,21 +173,22 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     const site = env.SITE_URL.replace(/\/$/, '');
-    if (url.hostname.startsWith('www.')) return Response.redirect(`${site}${url.pathname}${url.search}`, 301);
+    if (url.hostname.startsWith('www.')) return new Response(null, { status: 301, headers: { ...SECURITY, location: `${site}${url.pathname}${url.search}` } });
     if (url.hostname.startsWith('stats.')) return statsHost(request, env, url, site);
     if (request.method === 'POST' && url.pathname === '/hit') {
       // the body must be read before the answer goes out
-      const body = (await request.text()).slice(0, 4096);
+      const body = await readHit(request);
+      const headers = { ...SECURITY, 'cache-control': 'no-store' };
+      if (body === null) return new Response(null, { status: 413, headers });
       ctx.waitUntil(hit(request, body, env, url).catch((err: unknown) => console.error('hit', err)));
-      return new Response(null, { status: 204, headers: { ...SECURITY, 'cache-control': 'no-store' } });
+      return new Response(null, { status: 204, headers });
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { ...SECURITY, allow: 'GET, HEAD' } });
     }
     // the feeds are counted here, because a cached answer skips `Site`
     if (request.method === 'GET' && (url.pathname === '/feed.xml' || url.pathname === '/atom.xml') && !unknownFilter(url.searchParams)) {
-      const path = `${url.pathname}${toQuery(parseFilters(url.searchParams))}`;
-      ctx.waitUntil(countFeed(request, env, path, Math.floor(Date.now() / 1000)).catch((err: unknown) => console.error('feed count', err)));
+      ctx.waitUntil(countFeed(request, env, feedPath(url), Math.floor(Date.now() / 1000)).catch((err: unknown) => console.error('feed count', err)));
     }
     // the cache keys on the path alone, so only the main host reaches it. It
     // must store full answers, so the reader's ETag is checked here instead.
@@ -195,7 +214,8 @@ async function page(request: Request, env: Env): Promise<Response> {
   const origin = env.SITE_URL.replace(/\/$/, '');
   const now = Math.floor(Date.now() / 1000);
 
-  const topic = /^\/(labs|models)\/([a-z0-9-]{1,60})\/$/.exec(url.pathname);
+  // one path segment, answered only when it is an id in the lab or family map
+  const topic = /^\/(labs|models)\/([^/]{1,60})\/$/.exec(url.pathname);
   if (topic) {
     const { entries } = await load(env);
     const [, kind, id = ''] = topic;
@@ -240,7 +260,7 @@ async function page(request: Request, env: Env): Promise<Response> {
     case '/contact':
     case '/labs':
     case '/feeds':
-      return Response.redirect(`${url.origin}${url.pathname}/`, 301);
+      return new Response(null, { status: 301, headers: { ...SECURITY, location: `${url.origin}${url.pathname}/` } });
     case '/robots.txt':
       return respond(request, `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`, 'text/plain', 3600);
     case '/sitemap.xml':
