@@ -189,7 +189,7 @@ export const FEEDS: readonly Source[] = [
   {
     id: 'salesforce-ai-research-blog', lab: 'salesforce-ai-research', name: 'Blog, research posts', url: 'https://www.salesforce.com/blog/category/ai-research/feed/', page: 'https://www.salesforce.com/blog/category/ai-research/', parse: parseFeed, type: 'research', hosts: ['salesforce.com'],
     // the category also takes in surveys and advice for small businesses
-    keep: (i) => !i.url.includes('/small-business/') && (/^[A-Z][\w-]*[A-Z][\w-]*:/.test(i.title) || /\b(?:BLIP|xGen|xLAM|CodeGen|Moirai|A2X|benchmark|introducing|open[- ]sourc\w+)\b/i.test(i.title)),
+    keep: (i) => !i.url.includes('/small-business/') && (/^[A-Z](?=[\w-]*:)[a-z\d_-]*[A-Z]/.test(i.title) || /\b(?:BLIP|xGen|xLAM|CodeGen|Moirai|A2X|benchmark|introducing|open[- ]sourc\w+)\b/i.test(i.title)),
   },
   {
     id: 'prismml-news', lab: 'prismml', name: 'News', url: 'https://prismml.com/news/rss.xml', page: 'https://prismml.com/news', parse: parseFeed, type: 'model', hosts: ['prismml.com'],
@@ -214,7 +214,7 @@ export const FEEDS: readonly Source[] = [
     id: 'kakao-tech', lab: 'kakao', name: 'Tech blog, Kanana posts (in Korean)', url: 'https://tech.kakao.com/feed', page: 'https://tech.kakao.com/blog', parse: parseFeed, type: 'model', hosts: ['tech.kakao.com'],
     keep: (i) => /Kanana/i.test(i.title),
   },
-  { id: 'llm-jp-blog', lab: 'llm-jp', name: 'Blog', url: 'https://llmc.nii.ac.jp/en/llm-jp/blog/feed/', page: 'https://llmc.nii.ac.jp/en/llm-jp/blog/', parse: tagged([/\breleas\w+.*\bmodels?\b/i, 'model']), type: 'research', hosts: ['llmc.nii.ac.jp'] },
+  { id: 'llm-jp-blog', lab: 'llm-jp', name: 'Blog', url: 'https://llmc.nii.ac.jp/en/llm-jp/blog/feed/', page: 'https://llmc.nii.ac.jp/en/llm-jp/blog/', parse: tagged([/\breleas\w(?:(?!\breleas\w).)*\bmodels?\b/i, 'model']), type: 'research', hosts: ['llmc.nii.ac.jp'] },
   { id: 'krafton-ai-news', lab: 'krafton-ai', name: 'News', url: 'https://krafton.ai/en/feed/', page: 'https://krafton.ai/en/', parse: untold(tagged([/\bmodel\b/i, 'model'])), type: 'company', hosts: ['krafton.ai'] },
   {
     id: 'speakleash-blog', lab: 'speakleash', name: 'Bielik blog', url: 'https://www.bielik.ai/en/rss.xml', page: 'https://www.bielik.ai/en/blog', parse: tagged([/\bBielik \d+B/i, 'model']), type: 'product', hosts: ['bielik.ai'],
@@ -222,7 +222,7 @@ export const FEEDS: readonly Source[] = [
   },
   {
     id: 'gradium-blog', lab: 'gradium', name: 'Blog', url: 'https://gradium.ai/blog/feed.xml', page: 'https://gradium.ai/blog', type: 'company', hosts: ['gradium.ai'],
-    parse: tagged([/\bphonon\b.*\bmodels?\b|\bnew text-to-speech model\b|\bgradium tts\b|^launching gradium translate/i, 'model'], [/^phonon tts now\b/i, 'product']),
+    parse: tagged([/\bphonon\b(?:(?!\bphonon\b).)*\bmodels?\b|\bnew text-to-speech model\b|\bgradium tts\b|^launching gradium translate/i, 'model'], [/^phonon tts now\b/i, 'product']),
     keep: (i) => hasTag(i, 'announcement', 'product', 'research') && !/^how\b|^open-sourcing\b|\bwhy\b|^which\b|\bhow we\b|\bbest voice\b|\bpartner\w*\b|\bkeenable\b|\bpowers\b|\b(?:now|live) (?:available )?(?:for free )?on\b|\ba closer look\b/i.test(i.title),
   },
   {

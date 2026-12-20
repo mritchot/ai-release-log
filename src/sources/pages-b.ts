@@ -2,19 +2,33 @@
  *  serves nearly all of them, with a few short patterns for each site. */
 import { flight, item, objects, parsePattern, present } from '../parse.ts';
 import type { Lab, RawItem, Source } from '../types.ts';
-import { decodeEntities, plain, plainMarkdown } from '../util.ts';
+import { decodeEntities, enclosed, plain, plainMarkdown } from '../util.ts';
 import { arr, rec, slug, str } from './shared.ts';
 
 // --- readers ---
 
-/** Where a card starts, and where its fields are. Group 1 is the value. */
+/** A field: group 1 of a pattern, or the text from an opener to the first
+ *  close after it. The pair reads the card once where the pattern would read
+ *  on from every opener that never closes. */
+type Field = RegExp | readonly [open: RegExp, close: RegExp];
+
+/** The text from a field's opener to the first close after it. The card ends
+ *  at its last close first, so no opener can run past every close. */
+function between(card: string, [open, close]: readonly [RegExp, RegExp]): string | undefined {
+  const after = new RegExp(close.source, `${close.flags.replace('g', '')}g`);
+  let end = 0;
+  while (after.test(card)) end = after.lastIndex;
+  return enclosed(card.slice(0, end), open, close)[0]?.[1];
+}
+
+/** Where a card starts, and where its fields are. */
 interface Card {
   each: RegExp;
-  url?: RegExp;
-  title?: RegExp;
-  date?: RegExp;
-  summary?: RegExp;
-  tag?: RegExp;
+  url?: Field;
+  title?: Field;
+  date?: Field;
+  summary?: Field;
+  tag?: Field;
 }
 
 const HREF = /\bhref="([^"]+)"/;
@@ -43,7 +57,7 @@ const cards = (c: Card) => (body: string, source: Pick<Source, 'url'>): RawItem[
   return present(
     starts.map((from, i) => {
       const card = body.slice(from, Math.min(starts[i + 1] ?? body.length, from + MAX_CARD));
-      const read = (re: RegExp | undefined): string => re?.exec(card)?.[1] ?? '';
+      const read = (f: Field | undefined): string => (f instanceof RegExp ? f.exec(card)?.[1] : f && between(card, f)) ?? '';
       const url = read(c.url ?? HREF);
       const title = read(c.title ?? HEADING);
       const summary = read(c.summary);
@@ -96,7 +110,7 @@ const apodexBlog = (body: string, source: Pick<Source, 'url'>): RawItem[] => [
 
 /** Each card carries the whole text of its post in an attribute. */
 const generalistBlog = (body: string, source: Pick<Source, 'url'>): RawItem[] =>
-  cards({ each: /<a class="blog-entry"/g, date: SPELLED, summary: /blog-entry-excerpt">([\s\S]*?)<\/p>/ })(body.replace(/ data-search="[^"]*"/g, ''), source);
+  cards({ each: /<a class="blog-entry"/g, date: SPELLED, summary: [/blog-entry-excerpt">/, /<\/p>/] })(body.replace(/ data-search="[^"]*"/g, ''), source);
 
 /** "**Jev 1.16**", its date on the next line, then the changes. */
 function jevReleases(body: string, source: Pick<Source, 'url'>): RawItem[] {
@@ -116,7 +130,7 @@ export const PAGES_B_LABS: readonly Lab[] = [];
 export const PAGES_B: readonly Source[] = [
   // language models
   { id: 'apodex-blog', lab: 'apodex', name: 'Blog', url: 'https://www.apodex.com/blog', parse: apodexBlog, type: 'research', hosts: ['apodex.com'] },
-  { id: 'celeris-blog', lab: 'celeris', name: 'Blog', url: 'https://celeris.ai/blog', parse: cards({ each: /<a class="post-row"/g, date: SPELLED, summary: /<p class="dek">([\s\S]*?)<\/p>/ }), type: 'model', hosts: ['celeris.ai'], keep: (i) => /^Introducing\b|^Celeris-\d[^:]*:/.test(i.title) },
+  { id: 'celeris-blog', lab: 'celeris', name: 'Blog', url: 'https://celeris.ai/blog', parse: cards({ each: /<a class="post-row"/g, date: SPELLED, summary: [/<p class="dek">/, /<\/p>/] }), type: 'model', hosts: ['celeris.ai'], keep: (i) => /^Introducing\b|^Celeris-\d[^:]*:/.test(i.title) },
   { id: 'deep-cogito-research', lab: 'deep-cogito', name: 'Research', url: 'https://www.deepcogito.com/research', parse: cards({ each: /<a href="\/research\//g, title: /blogTitle(?:(?!blogTitle)[^<>])*>([^<>]+)</, date: /_date__(?:(?!_date__)[^<>])*>([^<>]+)</, summary: /blogSubTitle(?:(?!blogSubTitle)[^<>])*>([^<>]+)</ }), type: 'model', hosts: ['deepcogito.com'], describe: true },
   // half of the list is about quantum computing
   { id: 'multiverse-computing-news', lab: 'multiverse-computing', name: 'News', url: 'https://multiversecomputing.com/news', parse: cards({ each: /<article\b/g, url: /\bhref="(\/news\/[^"]+)"/ }), type: 'company', hosts: ['multiversecomputing.com'], describe: true, keep: (i) => /\b(?:launch\w*|introduc\w+|releas\w+|open-sourc\w+|raises|series [a-h]|acquir\w+|partners? to)\b/i.test(i.title) && !/quantum|encryption|quantic/i.test(i.title) },
@@ -141,16 +155,16 @@ export const PAGES_B: readonly Source[] = [
   // leaves out hiring, customers and updates of one business app
   { id: 'elyza-news', lab: 'elyza', name: 'News (in Japanese)', url: 'https://elyza.ai/news', parse: cards({ each: /<a class="[^"]*" href="\/news\/\d/g, title: /_title">([^<>]+)</ }), type: 'company', hosts: ['elyza.ai'], keep: (i) => !/募集|事例|特許|ELYZA Works|利用を開始|登壇/.test(i.title) },
   { id: 'yandex-news', lab: 'yandex', name: 'Company news, AI posts', url: 'https://yandex.com/company/news', parse: cards({ each: /<a class="news-feed-item__link"/g, date: /\/company\/news\/(\d{4}-\d\d-\d\d)/ }), type: 'company', hosts: ['yandex.com'], describe: true, keep: (i) => /\b(?:AI|(?:language|neural) (?:model|network)s?)\b/.test(i.title) && !/conference|graduates|data cent(?:er|re)/i.test(i.title) },
-  { id: 'bharatgen-blog', lab: 'bharatgen', name: 'Blog', url: 'https://bharatgen.com/blogs/', parse: cards({ each: /<a class="bcard\b/g, title: /<h3>([^<]+)</, date: /(\d{1,2} [A-Z][a-z]+ 20\d\d)</, summary: /class="bsum">([\s\S]*?)<\/span>/, tag: /data-tags="([^"]*)"/ }), type: 'research', hosts: ['bharatgen.com'], keep: (i) => !i.tags.includes('case-studies') },
+  { id: 'bharatgen-blog', lab: 'bharatgen', name: 'Blog', url: 'https://bharatgen.com/blogs/', parse: cards({ each: /<a class="bcard\b/g, title: /<h3>([^<]+)</, date: /(\d{1,2} [A-Z][a-z]+ 20\d\d)</, summary: [/class="bsum">/, /<\/span>/], tag: /data-tags="([^"]*)"/ }), type: 'research', hosts: ['bharatgen.com'], keep: (i) => !i.tags.includes('case-studies') },
   { id: 'soket-ai-news', lab: 'soket-ai', name: 'News', url: 'https://soket.ai/news', parse: cards({ each: /<a class="BlogIndex_/g, date: SPELLED, summary: /blog_description(?:(?!blog_description)[^<>])*>([^<>]+)</ }), type: 'company', hosts: ['soket.ai'] },
-  { id: 'pleias-blog', lab: 'pleias', name: 'Blog', url: 'https://pleias.ai/blog', parse: cards({ each: /<a class="pcard"/g, title: /<b>((?:(?!<b>)[\s\S])*?)<\/b>/, date: SPELLED, summary: /class="ex">([\s\S]*?)<\/span>/ }), type: 'research', hosts: ['pleias.ai'] },
+  { id: 'pleias-blog', lab: 'pleias', name: 'Blog', url: 'https://pleias.ai/blog', parse: cards({ each: /<a class="pcard"/g, title: /<b>((?:(?!<b>)[\s\S])*?)<\/b>/, date: SPELLED, summary: [/class="ex">/, /<\/span>/] }), type: 'research', hosts: ['pleias.ai'] },
   // leaves out use cases and buying guides
   { id: 'lighton-blog', lab: 'lighton', name: 'Blog', url: 'https://blog.lighton.ai/', parse: cards({ each: /<a id="block-blog-posts-/g, title: />([^<>]+)<\/a>/, date: /<span class="date">([^<>]+)</ }), type: 'research', hosts: ['lighton.ai'], describe: true, keep: (i) => /\w[a-z](?<!\bLight)On\b|rerank|\bOCR\b|\b(?:introduc\w+|extends|releas\w+|raises|acquir\w+)\b/.test(i.title) },
   { id: 'inflection-ai-blog', lab: 'inflection-ai', name: 'Blog', url: 'https://inflection.ai/blog', parse: cards({ each: /<a [^<>]*href="\.\/blog\/[^"]+"/g }), type: 'company', hosts: ['inflection.ai'], keep: (i) => /\bInflection\b|open safety|^introducing/i.test(i.title) && !/is shaping/i.test(i.title) },
-  { id: 'elorian-blog', lab: 'elorian', name: 'Blog', url: 'https://elorian.ai/blog/', parse: cards({ each: /<article class="post-card\b|<p class="featured-cover-eyebrow"/g, date: SPELLED, summary: /class="(?:post-card|featured-cover)-dek">([\s\S]*?)<\/p>/ }), type: 'research', hosts: ['elorian.ai'] },
+  { id: 'elorian-blog', lab: 'elorian', name: 'Blog', url: 'https://elorian.ai/blog/', parse: cards({ each: /<article class="post-card\b|<p class="featured-cover-eyebrow"/g, date: SPELLED, summary: [/class="(?:post-card|featured-cover)-dek">/, /<\/p>/] }), type: 'research', hosts: ['elorian.ai'] },
   { id: 'humans-blog', lab: 'humans', name: 'Blog', url: 'https://humansand.ai/blogs/', parse: cards({ each: /<a class="post"/g, summary: /<p>((?:(?!<p>)[\s\S])*?)<\/p>/ }), type: 'research', hosts: ['humansand.ai'] },
   { id: 'hark-articles', lab: 'hark', name: 'Articles', url: 'https://hark.com/articles', parse: stream(/\{"_key":"[^"]+","coverImageAsset"/g, (o) => ({ url: `/articles/${str(o.slug)}`, title: str(o.title), date: str(o.publicationDate) })), type: 'product', hosts: ['hark.com'], describe: true },
-  { id: 'core-automation-blog', lab: 'core-automation', name: 'Blog', url: 'https://www.coreauto.com/', parse: cards({ each: /<article class="post-list__entry"/g, date: SPELLED, summary: /post-list__subtitle">([\s\S]*?)<\/p>/ }), type: 'research', hosts: ['coreauto.com'], keep: (i) => !/intern(?:ship)?\b|hiring/i.test(i.title) },
+  { id: 'core-automation-blog', lab: 'core-automation', name: 'Blog', url: 'https://www.coreauto.com/', parse: cards({ each: /<article class="post-list__entry"/g, date: SPELLED, summary: [/post-list__subtitle">/, /<\/p>/] }), type: 'research', hosts: ['coreauto.com'], keep: (i) => !/intern(?:ship)?\b|hiring/i.test(i.title) },
   // science and mathematics
   { id: 'isomorphic-labs-news', lab: 'isomorphic-labs', name: 'News', url: 'https://www.isomorphiclabs.com/news', parse: cards({ each: /<a [^<>]*href="\/articles\/[^"]+"/g, date: /(\d\d\.\d\d\.20\d\d)</ }), type: 'company', hosts: ['isomorphiclabs.com'] },
   { id: 'periodic-labs-news', lab: 'periodic-labs', name: 'News', url: 'https://periodic.com/news', parse: cards({ each: /<a [^<>]*href="\.\/news\/[^"]+"/g, title: /<p\b[^<>]*>((?:(?!<p\b)[\s\S])*?)<\/p>/, summary: /<\/p>(?:(?!<\/?p\b)[\s\S])*<p\b[^<>]*>([\s\S]*?)<\/p>/ }), type: 'research', hosts: ['periodic.com'] },
@@ -158,21 +172,21 @@ export const PAGES_B: readonly Source[] = [
   { id: 'axiom-math-blog', lab: 'axiom-math', name: 'Research blog', url: 'https://axiommath.ai/research/blog/', parse: stream(/\{"key":"[^"]*","category":"Blog"/g, (o) => ({ url: str(o.href), title: str(o.title), date: str(o.date), summary: str(o.excerpt).replace(/^\$undefined$/, '') })), type: 'research', hosts: ['axiommath.ai'] },
   // robots and world models
   { id: 'generalist-ai-blog', lab: 'generalist-ai', name: 'Blog', url: 'https://generalistai.com/blog', parse: generalistBlog, type: 'research', hosts: ['generalistai.com'] },
-  { id: 'skild-ai-blog', lab: 'skild-ai', name: 'Blog', url: 'https://www.skild.ai/blogs', parse: cards({ each: /<a class="[a-z]+-post"/g, date: /([A-Z][a-z]{2} \d{1,2}, 20\d\d)</, summary: /-excerpt">([\s\S]*?)<\/p>/ }), type: 'research', hosts: ['skild.ai'] },
+  { id: 'skild-ai-blog', lab: 'skild-ai', name: 'Blog', url: 'https://www.skild.ai/blogs', parse: cards({ each: /<a class="[a-z]+-post"/g, date: /([A-Z][a-z]{2} \d{1,2}, 20\d\d)</, summary: [/-excerpt">/, /<\/p>/] }), type: 'research', hosts: ['skild.ai'] },
   { id: 'figure-news', lab: 'figure', name: 'News', url: 'https://www.figure.ai/news', parse: cards({ each: /<a class="article-list-item"/g }), type: 'company', hosts: ['figure.ai'], describe: true, keep: (i) => !/^Notice\b/.test(i.title) },
   { id: 'odyssey-writing', lab: 'odyssey', name: 'Writing', url: 'https://odyssey.systems/writing', parse: cards({ each: /<a [^<>]*href="\.\/[^"]+"/g, title: /<p\b[^<>]*>((?:(?!<p\b)[\s\S])*?)<\/p>/, date: SPELLED }), type: 'research', hosts: ['odyssey.systems'], describe: true },
   // images and video
   { id: 'krea-blog', lab: 'krea', name: 'Blog', url: 'https://www.krea.ai/blog', parse: cards({ each: /<a href="\/blog\/[^"]+" class="post-card"/g, tag: /data-category="([^"]*)"/ }), type: 'product', hosts: ['krea.ai'], describe: true, keep: (i) => /^(?:product|research)$/.test(i.tags[0] ?? '') && !/seedance|seedream|benchmark|what is/i.test(i.title) },
   // nearly all of the blog is search articles and other labs’ models
-  { id: 'recraft-blog', lab: 'recraft', name: 'Blog', url: 'https://www.recraft.ai/blog', parse: cards({ each: /<a href="\/blog\/[^"]+" class="link-block-10\b/g, date: SPELLED, summary: /<p class="paragraph-2 blog">([\s\S]*?)<\/p>/ }), type: 'product', hosts: ['recraft.ai'], keep: (i) => /^(?:Meet|Introducing|Announcing) |^Recraft V[\d.]+(?: \w+)*:/.test(i.title) },
+  { id: 'recraft-blog', lab: 'recraft', name: 'Blog', url: 'https://www.recraft.ai/blog', parse: cards({ each: /<a href="\/blog\/[^"]+" class="link-block-10\b/g, date: SPELLED, summary: [/<p class="paragraph-2 blog">/, /<\/p>/] }), type: 'product', hosts: ['recraft.ai'], keep: (i) => /^(?:Meet|Introducing|Announcing) |^Recraft V[\d.]+(?: \w+)*:/.test(i.title) },
   { id: 'pixverse-news', lab: 'pixverse', name: 'News', url: 'https://pixverse.ai/en/news', parse: astro(/"date":"(?<date>[^"]+)","title":"(?<title>(?:[^"\\]|\\.)*)"(?:(?!"date":")[^{}])*?"href":"(?<url>[^"]+)"/g), type: 'company', hosts: ['pixverse.ai'], describe: true, keep: (i) => /\b(?:PixVerse|introducing)\b/i.test(i.title) && !/winner|prize|workshop|takeaway|named|kicks off|competition|collaborate/i.test(i.title) },
   { id: 'sand-ai-research', lab: 'sand-ai', name: 'Research', url: 'https://sand.ai/research', parse: cards({ each: /<a class="[^"]*researchRoot"/g, title: /(?:<h2\b[^<>]*>|_featuredTitle">)([^<>]+)</, date: /([A-Z][a-z]+ \d{1,2}, 20\d\d)</ }), type: 'research', hosts: ['sand.ai'] },
   { id: 'twelve-labs-releases', lab: 'twelve-labs', name: 'Model releases', url: 'https://www.twelvelabs.io/research', parse: cards({ each: /<p class="gal-card__meta"/g, tag: /data-category="([^"]*)"/, summary: /class="gal-card__sum"(?:(?!class="gal-card__sum")[^<>])*>((?:(?!class="gal-card__sum")[\s\S])*?)<\/p>/ }), type: 'model', hosts: ['twelvelabs.io'], keep: (i) => i.tags.includes('release') },
   // speech
   { id: 'kyutai-blog', lab: 'kyutai', name: 'Blog', url: 'https://kyutai.org/blog/', parse: cards({ each: /<li class="aspect-square\b/g, title: /<span class="font-semibold[^<>]*>([^<>]+)</, date: />(\d{4}-\d\d-\d\d)</, summary: /text-sm block">([^<>]+)</ }), type: 'research', hosts: ['kyutai.org'] },
   { id: 'cartesia-blog', lab: 'cartesia', name: 'Blog', url: 'https://www.cartesia.ai/blog', parse: astro(/"href":"(?<url>\/blog\/[^"]+)","title":"(?<title>(?:[^"\\]|\\.)*)","excerpt":"(?<summary>(?:[^"\\]|\\.)*)"(?:(?!"href":"\/blog\/)[^{}])*?"publishedAtIso":"(?<date>[^"]+)"/g), type: 'product', hosts: ['cartesia.ai'], keep: (i) => /^(?:Introducing|Announcing|New to|From Tokens)\b|\b(?:Sonic|Ink|Mamba)-\d|raises|series [a-h]\b/i.test(i.title) },
-  { id: 'soniox-blog', lab: 'soniox', name: 'Blog', url: 'https://soniox.com/blog', parse: cards({ each: /<a class="group [^<>]*href="\/blog\//g, date: /(?:>|\/blog\/)([A-Z][a-z]+ \d{1,2}, 20\d\d|\d{4}-\d\d-\d\d)/, summary: /<p class="[^"]*leading-\[1[34]0%\][^<>]*>([\s\S]*?)<\/p>/ }), type: 'product', hosts: ['soniox.com'] },
-  { id: 'boson-ai-blog', lab: 'boson-ai', name: 'Blog', url: 'https://www.boson.ai/blog', parse: cards({ each: /<a class="Entries_entry__|<li class="PostList_item__|<article\b/g, url: /\bhref="(\/blog\/[^"]+)"/, title: /(?:<h\d\b[^<>]*>|(?:Entries|PostList)_title__[^<>]*>)([\s\S]*?)<\/(?:h\d|span|b)>/, summary: /<\/h\d><p>((?:(?!<\/h\d><p>)[\s\S])*?)<\/p>/, tag: /<\/time><span>([^<>]+)</ }), type: 'product', hosts: ['boson.ai'], describe: true, keep: (i) => !/^Build|\btops\b|hackathon|guide|leaderboard/i.test(i.title) },
+  { id: 'soniox-blog', lab: 'soniox', name: 'Blog', url: 'https://soniox.com/blog', parse: cards({ each: /<a class="group [^<>]*href="\/blog\//g, date: /(?:>|\/blog\/)([A-Z][a-z]+ \d{1,2}, 20\d\d|\d{4}-\d\d-\d\d)/, summary: [/<p class="[^"]*leading-\[1[34]0%\][^<>]*>/, /<\/p>/] }), type: 'product', hosts: ['soniox.com'] },
+  { id: 'boson-ai-blog', lab: 'boson-ai', name: 'Blog', url: 'https://www.boson.ai/blog', parse: cards({ each: /<a class="Entries_entry__|<li class="PostList_item__|<article\b/g, url: /\bhref="(\/blog\/[^"]+)"/, title: [/<h\d\b[^<>]*>|(?:Entries|PostList)_title__[^<>]*>/, /<\/(?:h\d|span|b)>/], summary: /<\/h\d><p>((?:(?!<\/h\d><p>)[\s\S])*?)<\/p>/, tag: /<\/time><span>([^<>]+)</ }), type: 'product', hosts: ['boson.ai'], describe: true, keep: (i) => !/^Build|\btops\b|hackathon|guide|leaderboard/i.test(i.title) },
   { id: 'hume-ai-blog', lab: 'hume-ai', name: 'Blog', url: 'https://www.hume.ai/blog', parse: cards({ each: /<a class="group flex flex-col" href="\/blog\/|<article class="group\b/g, tag: /<span class="text-gray-600">([^<>]+)</ }), type: 'product', hosts: ['hume.ai'], describe: true, keep: (i) => !i.tags.includes('article') },
   { id: 'resemble-ai-blog', lab: 'resemble-ai', name: 'Resources', url: 'https://www.resemble.ai/resources', parse: cards({ each: /<a data-category="/g, title: /text-xl(?:(?!text-xl)[^<>])*>([^<>]+)</, date: SPELLED, summary: /class="text-md clamp">([^<>]+)</, tag: /data-category="([^"]*)"/ }), type: 'product', hosts: ['resemble.ai'], keep: (i) => i.tags.includes('research') || /\b(?:introduc\w+|launch\w*|releas\w+|raises|chatterbox)\b/i.test(i.title) },
   { id: 'speechmatics-blog', lab: 'speechmatics', name: 'Articles and news', url: 'https://www.speechmatics.com/company/articles-and-news/articles', parse: speechmaticsArticles, type: 'product', hosts: ['speechmatics.com'], keep: (i) => i.tags.includes('product') && !/more easily|no-code|\bLiveKit\b/i.test(i.title) },

@@ -97,6 +97,32 @@ test('redirects: followed on the same host, refused off it, off https, past five
   }
 });
 
+test('ports: a redirect to another port on the same host and a first address with a port are refused; ":443" is the default', async () => {
+  const real = globalThis.fetch;
+  const asked = [];
+  const serve = (route) => {
+    asked.length = 0;
+    globalThis.fetch = async (url) => {
+      asked.push(url);
+      const [status, location] = route(new URL(url));
+      return new Response(status === 200 ? 'list' : null, { status, headers: location ? { location } : {} });
+    };
+  };
+  try {
+    serve((u) => (u.pathname === '/x' ? [301, 'https://openai.com:8443/y'] : [200]));
+    await assert.rejects(get('https://openai.com/x', source), /redirected to openai\.com:8443, not the default port/);
+    assert.deepEqual(asked, ['https://openai.com/x']);
+    serve((u) => (u.pathname === '/x' ? [301, 'https://openai.com:443/y'] : [200]));
+    assert.equal(await (await get('https://openai.com/x', source)).text(), 'list');
+    assert.deepEqual(asked, ['https://openai.com/x', 'https://openai.com/y']);
+    serve(() => [200]);
+    await assert.rejects(get('https://openai.com:8443/x', source), /openai\.com:8443 is not on the default port/);
+    assert.deepEqual(asked, []);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 /** Milliseconds a source's parser takes over 20,000 openers that never
  *  close, between `before` and `after` when they are given. */
 const unclosed = (id, opener, [before, after] = ['', '']) => {
@@ -219,6 +245,29 @@ for (const [id, start, opener] of FIELDS) {
   });
 }
 
+/** Card fields read from an opener to the first close after it: where a card
+ *  starts, and the opener. Read on from every opener instead, a 4 MB page
+ *  took 0.15 to 2.7 s. The limit is a second at the size the collector reads,
+ *  far above what these take, so a slow build passes. */
+const BETWEEN = [
+  ['generalist-ai-blog', '<a class="blog-entry" href="/a">', 'blog-entry-excerpt">'],
+  ['celeris-blog', '<a class="post-row" href="/a">', '<p class="dek">'],
+  ['bharatgen-blog', '<a class="bcard" href="/a">', 'class="bsum">'],
+  ['pleias-blog', '<a class="pcard" href="/a">', 'class="ex">'],
+  ['elorian-blog', '<article class="post-card" href="/a">', 'class="post-card-dek">'],
+  ['core-automation-blog', '<article class="post-list__entry" href="/a">', 'post-list__subtitle">'],
+  ['skild-ai-blog', '<a class="blog-post" href="/a">', '-excerpt">'],
+  ['recraft-blog', '<a href="/blog/a" class="link-block-10">', '<p class="paragraph-2 blog">'],
+  ['soniox-blog', '<a class="group x" href="/blog/a">', '<p class="leading-[130%]">'],
+  ['boson-ai-blog', '<article href="/blog/a">', '<h2>'],
+];
+
+for (const [id, start, opener] of BETWEEN) {
+  test(`${id}: a 4 MB page of cards full of ${JSON.stringify(opener)} with no close is read in under a second`, () => {
+    assert.ok(filled(id, start, opener) < 1000);
+  });
+}
+
 test('NVIDIA Nemotron: a 4 MB page of cards whose title tag never ends is read in under a second', () => {
   assert.ok(filled('nvidia-nemotron', '<article href="/a"><a ', 'rel="permalink" ') < 1000);
 });
@@ -227,6 +276,57 @@ test('Meta research: a 4 MB page of cards with unclosed links or headings is rea
   assert.ok(filled('meta-research', '<a ', 'href="/blog/a" ', '</a>') < 1000);
   assert.ok(filled('meta-research', '<a href="/blog/a"><div class="metadata"><time dateTime="2026-12-01">x</time>', '<h2>', '</a>') < 1000);
 });
+
+test('Meta research: a 4 MB page of cards full of links and dates with no heading is read in under a second', () => {
+  const head = '<a href="/blog/a"><div class="metadata"><time dateTime="2026-12-01">x</time>';
+  assert.ok(filled('meta-research', head, head, '</a>') < 1000);
+});
+
+test('Smallest AI changelog: a title of 20,000 model names with no release word is judged in under a second', () => {
+  const s = SOURCES.find((x) => x.id === 'smallest-ai-changelog');
+  const began = performance.now();
+  assert.equal(s.keep(raw({ title: 'Lightning 2 '.repeat(20_000) })), false);
+  assert.ok(performance.now() - began < 1000);
+});
+
+/** `unit` repeated to 20,000 characters, the most plain() keeps of a title,
+ *  after `head`. */
+const longTitle = (unit, head = '') => head + unit.repeat(Math.floor((20_000 - head.length) / unit.length));
+
+/** For each keep rule, a title it reads on from every repeat of `unit`. */
+const KEEPS = [
+  ['salesforce-ai-research-blog', 'A'],
+  ['fish-audio-changelog', 's1-'],
+];
+
+for (const [id, unit] of KEEPS) {
+  test(`${id}: fifty titles of ${JSON.stringify(unit)} repeated to 20,000 characters are judged in under a second`, () => {
+    const s = SOURCES.find((x) => x.id === id);
+    const title = longTitle(unit);
+    const began = performance.now();
+    const kept = Array.from({ length: 50 }, () => s.keep(raw({ title })));
+    assert.ok(performance.now() - began < 1000);
+    assert.deepEqual(kept, Array(50).fill(false));
+  });
+}
+
+/** For each feed that tags a title, a word its rule reads on from at every
+ *  repeat, and the feed's host. */
+const TAGGED = [
+  ['llm-jp-blog', 'released ', 'https://llmc.nii.ac.jp/a'],
+  ['gradium-blog', 'phonon ', 'https://gradium.ai/a'],
+];
+
+for (const [id, word, link] of TAGGED) {
+  test(`${id}: a feed of fifty titles of ${JSON.stringify(word.trim())} repeated to 20,000 characters is read in under a second`, () => {
+    const s = SOURCES.find((x) => x.id === id);
+    const items = Array.from({ length: 50 }, (_, i) => `<item><title>${longTitle(word)}</title><link>${link}${i}</link><pubDate>Mon, 14 Dec 2026 00:00:00 GMT</pubDate></item>`);
+    const began = performance.now();
+    const out = s.parse(`<rss><channel>${items.join('')}</channel></rss>`, s);
+    assert.ok(performance.now() - began < 1000);
+    assert.deepEqual(out.map((i) => i.tags), Array(50).fill([]));
+  });
+}
 
 test('Grok release notes: a 4 MB page of unclosed notes is read in under a second', () => {
   assert.ok(filled('spacexsi-api', '', '<h3 id="a"></h3><p>') < 1000);

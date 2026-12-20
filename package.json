@@ -4,7 +4,7 @@
   "private": true,
   "license": "FSL-1.1-MIT",
   "type": "module",
-  "engines": { "node": ">=22.12.0" },
+  "engines": { "node": ">=22.15.0" },
   "scripts": {
     "dev": "wrangler d1 migrations apply ai-release-log --local && wrangler dev --port 8790 --test-scheduled --infer-origin-from-routes=false",
     "collect:local": "curl -fsS 'http://localhost:8790/__scheduled?cron=*/5+*+*+*+*'",

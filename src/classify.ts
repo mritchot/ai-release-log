@@ -40,9 +40,9 @@ const UPKEEP = /\bpric(?:e|es|ing)\b|\b(?:rate|usage) limits?\b|\bservice tier\b
 /** What something costs, or how much of it a plan includes. */
 const PRICING = /\bcosts? (?:\$|\d+%|half)|\bpric(?:ing|es?)\b(?![- ]performance)|\b(?:rate|usage|ramp|spend\w*) limits?\b|\busage tiers?\b|\bservice tiers?\b|\bAPI credits\b|\b(?:new|changes? to|updates? to|cheaper|annual|monthly) (?:[\w-]+ )?(?:subscriptions?|plans?|seats)\b|\bmore (?:[\w-]+ ){0,3}usage\b|\bpay as you go\b|\bnew billing\b|\bPro \d{3}\b/i;
 /** A tool for models, or news about models that are already out. */
-const AROUND = /\b(?:harness|markup language|community|puts? it to work)\b|\bbrings\b.*\bmodels to\b/i;
+const AROUND = /\b(?:harness|markup language|community|puts? it to work)\b|\bbrings\b(?:(?!\bbrings\b).)*\bmodels to\b/i;
 /** The opening words of a launch whose model this file does not know. */
-const OUR_MODEL = /\b(?:our|a) (?:new|first|latest|next|most capable|flagship)(?:[- ][\w-]+){0,5} model\b/i;
+const OUR_MODEL = /\b(?:our|a) (?:new|first|latest|next|most capable|flagship)(?:-[\w-]+(?: [\w-]+){0,4}|(?: [\w-]+){0,5}) model\b/i;
 
 /** A title that says a model is new without naming it. */
 const NEW_MODEL = /^(?:our |the world[’']s )?(?:new|first) (?:default )?(?:[\w-]+ ){1,3}model\b|\bopen[- ]sources? (?:[\w-]+ ){0,4}model\b/i;
@@ -97,7 +97,7 @@ function typeOf(item: RawItem, source: Source): EntryType {
     const after = t.slice(name.index + name.name.length);
     // "Aleph 2.0 Is Now in Figma Weave", "Higgs Realtime in Pipecat"
     if (before.trim() === '' && /^(?: is)?(?: now)? (?:in|on) (?!chatgpt|codex|the api|(?:[a-z]+ )?(?:preview|beta)|general)[a-z]/i.test(after)) return source.type === 'api' ? 'api' : 'product';
-    const extra = `${before} ${after.replace(/\([^)]*\)/g, ' ').replace(/\bgenerally available\b/i, ' ')}`.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean).length;
+    const extra = `${before} ${after.replace(/\([^)]*(\))?/g, (m, close?: string) => (close ? ' ' : m)).replace(/\bgenerally available\b/i, ' ')}`.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean).length;
     // "Claude Fable 5.1 and Claude Mythos 5.1"
     const two = /^(.+?)(?:,? and |, | & )(.+)$/.exec(t.replace(/ (?:are )?(?:now )?(?:generally available|in (?:public )?preview)\b.*$/i, '').replace(OPENING, ''));
     if (two && [two[1], two[2]].every((half) => bare(source.lab, half ?? ''))) return 'model';
@@ -110,7 +110,7 @@ function typeOf(item: RawItem, source: Source): EntryType {
     // "Mistral 5. Nano and Flash"
     if (before.trim() === '' && /^\.?(?: [A-Z][\w.]*)? and [A-Z][\w.]*$/.test(after)) return 'model';
     // in a research feed a name without a version is often a subject: "AlphaFold Kinome: ..."
-    const versioned = /\d/.test(t.split(/[:：]/)[0] ?? '') || (source.type !== 'research' && !item.tags.some((tag) => TAG_TYPE[tag] === 'safety'));
+    const versioned = /\d/.test(t.split(/[:：]/, 1)[0] ?? '') || (source.type !== 'research' && !item.tags.some((tag) => TAG_TYPE[tag] === 'safety'));
     if (before.trim() === '' && versioned && /^(?: [\w.-]+){0,2}(?:[:：]| [—–] )/.test(after)) return 'model';
     // "GPT-6.2 Astra and Sol in ChatGPT Work and Codex"
     if (before.trim() === '' && /^(?: [A-Z][\w.]*)?(?: and [A-Z][\w.]*)? in (?:ChatGPT|Codex|the API)\b/.test(after)) return 'model';
@@ -137,7 +137,7 @@ function typeOf(item: RawItem, source: Source): EntryType {
   if (source.type !== 'product' && RESEARCH.test(about)) return 'research';
   if (source.type === 'company' && STUDY.test(item.summary)) return 'research';
   if (source.type !== 'product' && COMPANY.test(t)) return 'company';
-  if (source.type === 'company' && (RELEASE.test(t) || /\bnew\b.*\b(?:features?|tools?|apps?)\b/i.test(t))) return 'product';
+  if (source.type === 'company' && (RELEASE.test(t) || /\bnew\b(?:(?!\bnew\b).)*\b(?:features?|tools?|apps?)\b/i.test(t))) return 'product';
   return source.type;
 }
 
@@ -156,7 +156,9 @@ function stageOf(item: RawItem): Stage | null {
   if (GA.test(item.title)) return 'ga';
   if (OUT.test(lead)) return 'ga';
   // a feature of the thing, or the thing it comes before, is not the thing
-  if (PREVIEW.test(lead.replace(/\b(?:support\w*|with|including|plus)\b[^.]*?\bin (?:beta|preview)\b|\bpreview of\b/gi, ' '))) return 'preview';
+  // a clause with no beta in it is kept whole, but for its "preview of"
+  const aside = lead.replace(/\b(?:support\w*|with|including|plus)\b(?:[^.]*?\bin (?:beta|preview)\b|([^.]*))|\bpreview of\b/gi, (m, kept?: string) => (kept === undefined ? ' ' : m.replace(/\bpreview of\b/gi, ' ')));
+  if (PREVIEW.test(aside)) return 'preview';
   return GA.test(lead) ? 'ga' : null;
 }
 

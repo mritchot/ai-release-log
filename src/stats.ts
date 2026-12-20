@@ -67,15 +67,101 @@ const FEED_CRAWLER =
 
 export const isFeedCrawler = (ua: string | null): boolean => !ua || ua.length < 6 || FEED_CRAWLER.test(ua);
 
-/** Feed services whose user agent reports how many people subscribe. */
-const SERVICES = new Set(['Feedly', 'NewsBlur', 'Inoreader', 'Feedbin', 'theoldreader.com']);
+/** An IPv4 or IPv6 address as a number, with its width in bits. */
+function addressOf(ip: string): { n: bigint; bits: number } | null {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (v4) {
+    const parts = v4.slice(1).map(Number);
+    return parts.every((p) => p <= 255) ? { n: parts.reduce((n, p) => (n << 8n) | BigInt(p), 0n), bits: 32 } : null;
+  }
+  if (!/^[\da-f:]+$/i.test(ip)) return null;
+  let host: string;
+  try {
+    host = new URL(`http://[${ip}]/`).hostname;
+  } catch {
+    return null;
+  }
+  // the parser writes the address in its short form, in hex groups only
+  const [head = '', tail] = host.slice(1, -1).split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right];
+  return groups.length === 8 ? { n: groups.reduce((n, g) => (n << 16n) | BigInt(parseInt(g, 16)), 0n), bits: 128 } : null;
+}
+
+interface Range {
+  n: bigint;
+  bits: number;
+  shift: bigint;
+}
+
+/** Addresses and ranges ("192.0.2.0/24"), separated by white space. */
+function ranges(list: string): Range[] {
+  return list.split(/\s+/).filter(Boolean).map((entry) => {
+    const [base = '', length] = entry.split('/');
+    const a = addressOf(base);
+    if (!a) throw new Error(`not an address: ${entry}`);
+    const shift = BigInt(a.bits - (length === undefined ? a.bits : Number(length)));
+    return { n: a.n >> shift, bits: a.bits, shift };
+  });
+}
+
+const within = (ip: string, list: readonly Range[]): boolean => {
+  const a = addressOf(ip);
+  return a !== null && list.some((r) => r.bits === a.bits && a.n >> r.shift === r.n);
+};
+
+/** Feed services whose user agent reports how many people subscribe, with
+ *  the addresses their fetchers use where the service publishes them. Null
+ *  where it does not. The lists are copies: when a service changes its list,
+ *  this code has to change with it. */
+const SERVICES: ReadonlyMap<string, readonly Range[] | null> = new Map([
+  // https://feedly.com/fetcher.html: the addresses change and are not published
+  ['Feedly', null],
+  // https://www.newsblur.com/api/ip_addresses/ (80 addresses, read 20-12-2026)
+  [
+    'NewsBlur',
+    ranges(`
+      65.108.152.3 2a01:4f9:c010:d20d::1 65.109.136.108 2a01:4f9:c012:b3b3::1 65.108.95.96 2a01:4f9:c012:c1ab::1
+      65.21.242.19 2a01:4f9:c012:b011::1 37.27.34.93 2a01:4f9:c012:aa39::1 65.109.226.53 2a01:4f9:c012:58d0::1
+      65.21.245.201 2a01:4f9:c010:a493::1 37.27.41.109 2a01:4f9:c012:bb4f::1 65.21.159.12 2a01:4f9:c012:7c1d::1
+      37.27.38.151 2a01:4f9:c012:cd1b::1 65.21.243.59 2a01:4f9:c010:e8cd::1 95.217.134.220 2a01:4f9:c012:cd00::1
+      37.27.39.61 2a01:4f9:c012:6cbe::1 65.21.108.122 2a01:4f9:c010:bd48::1 65.109.167.100 2a01:4f9:c010:d79b::1
+      95.216.192.232 2a01:4f9:c012:a01b::1 37.27.34.15 2a01:4f9:c012:aab1::1 95.216.151.85 2a01:4f9:c011:ad44::1
+      95.216.172.128 2a01:4f9:c012:2ba1::1 65.108.84.181 2a01:4f9:c010:b46a::1 95.216.140.106 2a01:4f9:c012:caf9::1
+      65.108.255.43 2a01:4f9:c011:87de::1 95.217.183.96 2a01:4f9:c012:a0ee::1 65.21.5.225 2a01:4f9:c012:921f::1
+      37.27.5.137 2a01:4f9:c011:b472::1 135.181.87.100 2a01:4f9:c012:ca4a::1 37.27.25.234 2a01:4f9:c012:bd86::1
+      65.109.160.252 2a01:4f9:c012:445a::1 135.181.38.107 2a01:4f9:c012:a2d8::1 95.217.18.30 2a01:4f9:c012:94ef::1
+      65.109.128.157 2a01:4f9:c012:99b8::1 135.181.97.176 2a01:4f9:c012:9ae1::1 95.217.239.134 2a01:4f9:c012:c4c1::1
+      135.181.29.24 2a01:4f9:c012:5b27::1 65.108.223.70 2a01:4f9:c012:c9d7::1 65.21.191.64 2a01:4f9:c010:d957::1
+      65.109.237.44 2a01:4f9:c012:4b98::1 65.108.213.117 2a01:4f9:c012:354f::1 95.217.8.234 2a01:4f9:c010:d724::1
+      65.21.184.110 2a01:4f9:c012:c066::1`),
+  ],
+  // https://www.inoreader.com/.well-known/ip_list.txt (11 ranges, read 20-12-2026)
+  [
+    'Inoreader',
+    ranges(`
+      92.247.181.0/26 92.247.179.240/28 88.203.186.16/28 84.242.180.248/29 149.28.114.120/32 144.202.49.4/32
+      45.76.28.241/32 95.179.169.161/32 108.61.177.123/32 209.250.246.151/32 207.148.89.218/32`),
+  ],
+  // https://feedbin.com/help/verifying-feed-requests/ checks reverse DNS and
+  // names no network; its example address no longer resolves (20-12-2026)
+  ['Feedbin', null],
+  // no published fetcher addresses
+  ['theoldreader.com', null],
+]);
 
 /** The subscriber count a feed service puts in its user agent: Feedly's
  *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers",
- *  Feedbin's "10 subscribers", The Old Reader's "247 subscribers". Any other
- *  reader counts once, whatever its user agent says. */
-export function subscribersOf(ua: string | null): number | null {
-  if (!SERVICES.has(readerOf(ua))) return null;
+ *  Feedbin's "10 subscribers", The Old Reader's "247 subscribers". A service
+ *  that publishes its fetchers' addresses is believed only from one of them
+ *  (`ip`, the request's address). Any other reader counts once, whatever its
+ *  user agent says. */
+export function subscribersOf(ua: string | null, ip = ''): number | null {
+  const reader = readerOf(ua);
+  if (!SERVICES.has(reader)) return null;
+  const addresses = SERVICES.get(reader);
+  if (addresses && !within(ip, addresses)) return null;
   const m = /(\d[\d,]*)\s+(?:subscribers?|readers?)\b/i.exec(ua ?? '');
   if (!m) return null;
   const n = Number((m[1] ?? '').replace(/,/g, ''));
@@ -197,10 +283,21 @@ export async function underLimit(limiter: RateLimit | undefined, ip: string): Pr
   return !limiter || (await limiter.limit({ key: clientKey(ip) })).success;
 }
 
-/** Stores a visit unless the same visitor already counted for that path today. */
+/** The visitor code of a feed service's count: the hour of the day, the
+ *  count and the service, as in "13h 120 Feedly". It names no person, so it
+ *  is not hashed, and its spaces tell it from the hashed codes that stored
+ *  one row per address and user agent a day before counts were kept by the
+ *  hour. */
+const countCode = (ts: number, count: number, service: string): string => `${Math.floor((ts % DAY) / 3600)}h ${count} ${service}`;
+
+/** Stores a visit unless the same visitor already counted for that path
+ *  today. A feed service's count is stored once an hour for each count it
+ *  reports, whatever address or user agent sends it, so its rows say in which
+ *  hours of the day each count was reported. */
 export async function record(db: D1Database, secret: string, v: Visit, ip: string, ua: string): Promise<void> {
   const day = isoDay(v.ts);
-  const visitor = await visitorCode(secret, day, ip, ua);
+  const count = v.subscribers ?? null;
+  const visitor = count === null ? await visitorCode(secret, day, ip, ua) : countCode(v.ts, count, v.browser);
   await db
     .prepare(
       'INSERT INTO views (ts, day, kind, path, visitor, referrer, browser, country, subscribers) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10 ' +
@@ -258,6 +355,9 @@ export interface Subscribers {
   atom: number;
   /** By reader app or service, largest first. */
   apps: { name: string; n: number }[];
+  /** Services in `apps` with a figure above 1 on some feed that rests on a
+   *  count no address check backs, in the order of `apps`. */
+  unchecked: string[];
 }
 
 export interface Stats {
@@ -279,6 +379,80 @@ const VISITORS =
   "WITH v AS (SELECT day, visitor, ts FROM views WHERE kind = 'page' AND ts >= ?1), " +
   `b AS (SELECT DISTINCT day || '|' || visitor AS k FROM (SELECT day, visitor, ts - LAG(ts, 2) OVER (PARTITION BY day, visitor ORDER BY ts) AS gap FROM v) WHERE gap <= ${BURST_SEC}) ` +
   "SELECT day, count(DISTINCT visitor) AS n FROM v WHERE day || '|' || visitor NOT IN (SELECT k FROM b) GROUP BY day";
+
+/** Each count a feed service reported on each feed from ?1 to ?2 (one UTC
+ *  day): `hours`, a bit for each hour of the day it was reported in, and
+ *  `hashed`, 1 when a row of it carries a hashed visitor code, stored when a
+ *  service's count took one row per address and user agent a day. The
+ *  bounds on `ts` let the (kind, ts) index read that day's rows alone. */
+const SERVICE_COUNTS =
+  "SELECT browser, path, subscribers AS n, sum(DISTINCT 1 << ((ts - ?1) / 3600)) AS hours, max(instr(visitor, ' ') = 0) AS hashed " +
+  "FROM views WHERE kind = 'feed' AND ts >= ?1 AND ts < ?2 AND subscribers IS NOT NULL GROUP BY browser, path, subscribers";
+
+/** Readers without a count on each feed from ?1 to ?2, each once. */
+const READERS = "SELECT browser, path, count(DISTINCT visitor) AS n FROM views WHERE kind = 'feed' AND ts >= ?1 AND ts < ?2 AND subscribers IS NULL GROUP BY browser, path";
+
+/** Hours of the day in which a service whose addresses are not checked must
+ *  report some count on a feed before its counts there are believed. */
+const MIN_HOURS = 4;
+
+/** Hours set in a mask of one bit per hour. */
+function hoursIn(mask: number): number {
+  let n = 0;
+  for (let m = mask; m !== 0; m &= m - 1) n += 1;
+  return n;
+}
+
+interface Figure {
+  browser: string;
+  path: string;
+  n: number;
+  /** Whether the figure rests on a count no address check backs. */
+  unchecked: boolean;
+}
+
+/** The day's figure for each feed service and feed.
+ *
+ *  A service whose fetchers' addresses are checked sent every count it is
+ *  credited with, so its largest count stands.
+ *
+ *  Anyone can send the count of any other service. Its figure is the count
+ *  reported in the most hours, the higher on a tie, and only if the service
+ *  reported some count on that feed in at least MIN_HOURS hours of the day;
+ *  below that the service counts once on that feed, as any other reader
+ *  does. This raises the cost of a forged figure; it does not stop one. On a
+ *  feed the service reads, a higher forged count sent in as many hours as
+ *  the winning count raises the figure, which is one hour when the real
+ *  count changes every hour; a lower one sent in more hours lowers it. On a
+ *  filtered feed the service does not read, four requests in four hours set
+ *  that feed's figure.
+ *
+ *  Hashed rows are one per address and user agent, so their hours count
+ *  addresses, not polls. A service and feed with any such row keeps its
+ *  largest count, the rule those rows were stored under, and is unchecked. */
+function serviceFigures(rows: readonly Row[]): Figure[] {
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) {
+    const key = `${String(r.browser)}\n${String(r.path)}`;
+    const list = groups.get(key);
+    if (list) list.push(r);
+    else groups.set(key, [r]);
+  }
+  return [...groups.values()].map((list) => {
+    const browser = String(list[0]?.browser);
+    const path = String(list[0]?.path);
+    const hashed = list.some((r) => Number(r.hashed) === 1);
+    if (hashed || SERVICES.get(browser)) return { browser, path, n: list.reduce((n, r) => Math.max(n, Number(r.n)), 0), unchecked: hashed };
+    // the threshold is on every hour with a count, not the winning count's
+    if (hoursIn(list.reduce((mask, r) => mask | Number(r.hours), 0)) < MIN_HOURS) return { browser, path, n: 1, unchecked: false };
+    let best = { n: 0, hours: -1 };
+    for (const r of list) {
+      const [n, hours] = [Number(r.n), hoursIn(Number(r.hours))];
+      if (hours > best.hours || (hours === best.hours && n > best.n)) best = { n, hours };
+    }
+    return { browser, path, n: best.n, unchecked: true };
+  });
+}
 
 /** Days the page counts from the visits themselves; older days come from
  *  the daily totals. */
@@ -307,10 +481,11 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
   const today = isoDay(now);
   const yesterday = isoDay(now - DAY);
   const from = since(now, RECENT_DAYS);
+  const [start, end] = [since(now, 1), since(now, 0)];
   const [visits, services, readers, older] = (await db.batch<Row>([
     db.prepare(VISITORS).bind(from),
-    db.prepare("SELECT browser, path, max(subscribers) AS n FROM views WHERE kind = 'feed' AND day = ?1 AND subscribers IS NOT NULL GROUP BY browser, path").bind(yesterday),
-    db.prepare("SELECT browser, path, count(DISTINCT visitor) AS n FROM views WHERE kind = 'feed' AND day = ?1 AND subscribers IS NULL GROUP BY browser, path").bind(yesterday),
+    db.prepare(SERVICE_COUNTS).bind(start, end),
+    db.prepare(READERS).bind(start, end),
     db.prepare('SELECT coalesce(sum(visitors), 0) AS n FROM visitor_days WHERE day < ?1').bind(isoDay(from)),
   ])).map((r) => r.results);
   const byDay = new Map((visits ?? []).map((r) => [String(r.day), Number(r.n)]));
@@ -320,15 +495,18 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
       return { day, visitors: byDay.get(day) ?? 0 };
     });
   const days = span(0, 30);
+  const figures = serviceFigures(services ?? []);
+  const unchecked = new Set(figures.filter((f) => f.unchecked && f.n > 1).map((f) => f.browser));
   const apps = new Map<string, number>();
   let rss = 0;
   let atom = 0;
-  for (const r of [...(services ?? []), ...(readers ?? [])]) {
+  for (const r of [...figures, ...(readers ?? [])]) {
     const n = Number(r.n);
     if (String(r.path).startsWith('/atom.xml')) atom += n;
     else rss += n;
     apps.set(String(r.browser), (apps.get(String(r.browser)) ?? 0) + n);
   }
+  const tally = [...apps].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   return {
     days,
     today: byDay.get(today) ?? 0,
@@ -336,9 +514,13 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
     lastWeek: sum(span(8, 7)),
     month: sum(days),
     allTime: Number(older?.[0]?.n ?? 0) + [...byDay.values()].reduce((a, b) => a + b, 0),
-    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: [...apps].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)) },
+    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: tally, unchecked: tally.filter((a) => unchecked.has(a.name)).map((a) => a.name) },
   };
 }
+
+/** The sentence that names the services whose counts cannot be checked. */
+export const uncheckedNote = (names: readonly string[]): string =>
+  `Counts from ${new Intl.ListFormat('en-US').format(names)} are as reported and cannot be checked.`;
 
 /** The Thursday digest: visitors over the last seven complete days, feed
  *  subscribers, and every source that is failing. */
@@ -355,6 +537,7 @@ export async function weeklyReport(db: D1Database, states: Map<string, SourceSta
       '',
       `Feed subscribers on ${sub.day}: ${fmt(sub.total)} (RSS ${fmt(sub.rss)}, Atom ${fmt(sub.atom)}).`,
       ...sub.apps.slice(0, 8).map((a) => `- ${a.name}: ${fmt(a.n)}`),
+      ...(sub.unchecked.length > 0 ? [uncheckedNote(sub.unchecked)] : []),
       '',
       down.length === 0 ? 'Every source is working.' : `Failing for more than a day (${down.length}):`,
       ...down.map(line),

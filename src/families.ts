@@ -300,7 +300,7 @@ const MODEL_LIST: Readonly<Record<string, readonly (readonly [id: string, name: 
     ['falcon', 'Falcon', 'text', /\bfalcon\b/i],
   ],
   'trillion-labs': [
-    ['gravity', 'Gravity', 'text', /\w*gravity(?:ocr)?\b/i],
+    ['gravity', 'Gravity', 'text', /\b\w*gravity(?:ocr)?\b/i],
     ['zoro', 'Zoro', 'text', /\bzoro\b/i],
   ],
   upstage: [

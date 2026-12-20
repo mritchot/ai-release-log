@@ -9,6 +9,7 @@ import './runtime.mjs';
 const { default: worker, Site } = await import('../src/index.ts');
 const { FAMILIES, PRODUCTS } = await import('../src/families.ts');
 const { SOURCES } = await import('../src/labs.ts');
+const { statsData } = await import('../src/stats.ts');
 
 const site = new Site({}, { DB: database().DB, SITE_URL: 'https://aireleaselog.com' });
 const get = (path) => site.fetch(new Request(`https://aireleaselog.com${path}`));
@@ -126,6 +127,149 @@ test('a beacon body over 4,096 bytes answers 413 and is not counted, by its leng
   assert.equal(views(), 0);
   assert.equal((await call(beacon('p=%2F&r='), env)).status, 204);
   assert.equal(views(), 1);
+});
+
+/** A feed request from a service that reports a count, from address `ip`. */
+const service = (ua, ip, path = '/feed.xml') => new Request(`${SITE_URL}${path}`, { headers: { 'user-agent': ua, 'cf-connecting-ip': ip } });
+const INOREADER = (n) => `Mozilla/5.0 (compatible; Inoreader/1.0; +https://www.inoreader.com/feed-fetcher; ${n} subscribers; )`;
+const FEEDLY = (n) => `Feedly/1.0 (+http://www.feedly.com/fetcher.html; ${n} subscribers)`;
+const FEEDBIN = (n) => `Feedbin feed-id:1234 - ${n} subscribers`;
+const OLD_READER = (n) => `Mozilla/5.0 (compatible; theoldreader.com; ${n} subscribers; feed-id=1)`;
+
+test('a service with published addresses is counted from one of them; the same user agent from another machine on its network is a plain read', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 6) });
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
+  // Inoreader lists 149.28.114.120 alone; .121 is a rented machine on the same network
+  await call(service(INOREADER(40), '149.28.114.120'), env);
+  await call(service(INOREADER(1), '149.28.114.121'), env);
+  assert.deepEqual(db.rows("SELECT browser, subscribers FROM views WHERE kind = 'feed' ORDER BY id"), [
+    { browser: 'Inoreader', subscribers: 40 },
+    { browser: 'Inoreader', subscribers: null },
+  ]);
+  const { subscribers } = await statsData(db.DB, Date.UTC(2026, 11, 17, 1) / 1000);
+  // the request from elsewhere counts once, as any reader does
+  assert.deepEqual(subscribers.apps, [{ name: 'Inoreader', n: 41 }]);
+  assert.deepEqual(subscribers.unchecked, []);
+});
+
+/** A day of feed requests on 16 December, read as the stats page reads it
+ *  the next morning. `at(hour)` moves the clock. */
+const feedDay = (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16) });
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
+  return {
+    db,
+    env,
+    at: (hour) => t.mock.timers.setTime(Date.UTC(2026, 11, 16, hour, 30)),
+    figure: async () => (await statsData(db.DB, Date.UTC(2026, 11, 17, 1) / 1000)).subscribers.apps,
+    page: async () => {
+      t.mock.timers.setTime(Date.UTC(2026, 11, 17, 1));
+      const answer = await call(new Request('https://stats.aireleaselog.com/'), { ...env, DEV: '1' });
+      assert.equal(answer.status, 200);
+      return answer.text();
+    },
+  };
+};
+
+test('forged counts sent in an hour or two do not move the figure of a service that reports all day', async (t) => {
+  const { db, env, at, figure } = feedDay(t);
+  // Feedly publishes no addresses, so its count is believed from anywhere;
+  // here it reports 120 every hour from one address
+  for (let hour = 0; hour < 24; hour++) {
+    at(hour);
+    await call(service(FEEDLY(120), '203.0.113.30'), env);
+    await call(service(FEEDLY(120), '203.0.113.30'), env);
+  }
+  // one forged low count from elsewhere
+  at(5);
+  await call(service(FEEDLY(1), '198.51.100.7'), env);
+  // two forged high counts from one address, in user agents that differ
+  at(9);
+  await call(service(FEEDLY(99999), '198.51.100.8'), env);
+  await call(service(`${FEEDLY(99999)} x`, '198.51.100.8'), env);
+  // each count is stored once an hour
+  assert.deepEqual(db.rows("SELECT subscribers, count(*) AS n FROM views WHERE kind = 'feed' GROUP BY subscribers ORDER BY subscribers"), [
+    { subscribers: 1, n: 1 },
+    { subscribers: 120, n: 24 },
+    { subscribers: 99999, n: 1 },
+  ]);
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 120 }]);
+});
+
+test('a service that polls all day keeps a real figure when its count changes at noon, or every three hours', async (t) => {
+  const { env, at, figure } = feedDay(t);
+  for (let hour = 0; hour < 24; hour++) {
+    at(hour);
+    // 40 until noon, then 41: every count is Inoreader's own, so the largest stands
+    await call(service(INOREADER(hour < 12 ? 40 : 41), '149.28.114.120'), env);
+    // the same for Feedly: twelve hours each, and the tie goes to the higher
+    await call(service(FEEDLY(hour < 12 ? 40 : 41), '203.0.113.30'), env);
+    // one more subscriber every three hours: no count is reported in four
+    // hours, but the service reports some count in all 24
+    await call(service(FEEDLY(100 + Math.floor(hour / 3)), '203.0.113.30', '/atom.xml'), env);
+  }
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 148 }, { name: 'Inoreader', n: 41 }]);
+});
+
+test('on a tie of hours the higher count stands, so a lower forged count must be sent in more hours than the real one', async (t) => {
+  const { env, at, figure } = feedDay(t);
+  // Feedly reads this feed in four hours; a lower count is forged in the same four
+  for (let hour = 20; hour < 24; hour++) {
+    at(hour);
+    await call(service(FEEDLY(12), '203.0.113.30', '/atom.xml'), env);
+    await call(service(FEEDLY(3), '198.51.100.9', '/atom.xml'), env);
+  }
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 12 }]);
+  at(19);
+  await call(service(FEEDLY(3), '198.51.100.9', '/atom.xml'), env);
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 3 }]);
+});
+
+test('a count from a service without published addresses, on a feed it does not read, is believed only once sent in four hours', async (t) => {
+  const { env, at, figure } = feedDay(t);
+  for (let hour = 0; hour < 24; hour++) {
+    at(hour);
+    await call(service(FEEDLY(120), '203.0.113.30'), env);
+  }
+  // one forged count each on filtered feeds the services do not read
+  at(9);
+  await call(service(FEEDLY(9_999_999), '198.51.100.8', '/atom.xml?lab=openai'), env);
+  await call(service(FEEDBIN(777_777), '198.51.100.10', '/feed.xml?type=model'), env);
+  await call(service(OLD_READER(888_888), '198.51.100.10', '/feed.xml?type=research'), env);
+  // each counts once, as any reader does
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 121 }, { name: 'Feedbin', n: 1 }, { name: 'theoldreader.com', n: 1 }]);
+  // three hours are not enough; the fourth is
+  for (const hour of [10, 11]) {
+    at(hour);
+    await call(service(FEEDLY(9_999_999), '198.51.100.8', '/atom.xml?lab=openai'), env);
+  }
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 121 }, { name: 'Feedbin', n: 1 }, { name: 'theoldreader.com', n: 1 }]);
+  at(12);
+  await call(service(FEEDLY(9_999_999), '198.51.100.8', '/atom.xml?lab=openai'), env);
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 10_000_119 }, { name: 'Feedbin', n: 1 }, { name: 'theoldreader.com', n: 1 }]);
+});
+
+test('the stats page names the services whose counts cannot be checked, only when one stands above 1', async (t) => {
+  const { env, at, page } = feedDay(t);
+  const NOTE = /<p>Counts from (.+?) are as reported and cannot be checked\.<\/p>/;
+  for (let hour = 0; hour < 24; hour++) {
+    at(hour);
+    await call(service(INOREADER(40), '149.28.114.120'), env);
+    // a figure of 1 is what any reader counts
+    await call(service(FEEDBIN(1), '203.0.113.31'), env);
+  }
+  // a count sent in one hour counts once
+  at(9);
+  await call(service(FEEDLY(5000), '198.51.100.8', '/atom.xml?lab=openai'), env);
+  assert.doesNotMatch(await page(), NOTE);
+  for (const hour of [1, 2, 3, 4]) {
+    at(hour);
+    await call(service(FEEDLY(120), '203.0.113.30'), env);
+    await call(service(OLD_READER(7), '203.0.113.32'), env);
+  }
+  assert.equal(NOTE.exec(await page())?.[1], 'Feedly and theoldreader.com');
 });
 
 test('a feed read with search words is counted under its filters alone', async () => {

@@ -122,7 +122,7 @@ export function clip(text: string, max = 240): string {
   const end = ends.at(-1) ?? 0;
   if (end >= max * 0.4) return head.slice(0, end);
   const space = head.lastIndexOf(' ');
-  return `${cut(head, space > max * 0.6 ? space : max).replace(/[\s,;:.–—-]+$/, '')}…`;
+  return `${cut(head, space > max * 0.6 ? space : max).replace(/(?<![\s,;:.–—-])[\s,;:.–—-]+$/, '')}…`;
 }
 
 /** FNV-1a over UTF-16 code units, twice with different offsets: a short

@@ -160,12 +160,15 @@ const MAX_REDIRECTS = 5;
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 
 /** Reads an address of the source. Redirects are followed one at a time, at
- *  most five, and each must stay on https and on the host first asked or one
- *  of the source's hosts. */
+ *  most five, and each must stay on https, on the default port, and on the
+ *  host first asked or one of the source's hosts. An address that names
+ *  another port is refused before it is asked. */
 export async function get(url: string, source: Source, headers: Record<string, string> = {}): Promise<Response> {
   const first = new URL(url).hostname;
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let at = new URL(url);
+  // a parsed https address leaves out ":443", so only another port is named
+  if (at.port !== '') throw new Error(`${at.host} is not on the default port`);
   let body = url === source.url ? source.post : undefined;
   for (let hop = 0; ; hop += 1) {
     const post = body === undefined ? {} : { method: 'POST', body };
@@ -182,6 +185,7 @@ export async function get(url: string, source: Source, headers: Record<string, s
       throw new Error('redirected to a malformed address');
     }
     if (next.protocol !== 'https:') throw new Error(`redirected to ${next.protocol}//${next.hostname}, not https`);
+    if (next.port !== '') throw new Error(`redirected to ${next.host}, not the default port`);
     if (next.hostname !== first && !onHost(next.href, source)) throw new Error(`redirected to ${next.hostname}`);
     if (body !== undefined) {
       // 307 and 308 send the body again, so only to the host that had it
