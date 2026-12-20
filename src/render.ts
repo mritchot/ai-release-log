@@ -27,7 +27,7 @@ import { FAMILIES, type Family } from './families.ts';
 import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN, USER_AGENT } from './site.ts';
-import type { Stats } from './stats.ts';
+import { uncheckedNote, type Stats } from './stats.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
 
@@ -604,7 +604,8 @@ export function renderStats(s: Stats, now: number, site: string): string {
 <svg class="days" viewBox="0 0 298 80" role="img" aria-label="Visitors on each of the last 30 days"><line class="base" x1="0" y1="80" x2="298" y2="80"/>${bars}</svg></section>
 <section class="group"><h2>Feed subscribers</h2>
 <dl class="figures">${figure('All', sub.total)}${figure('RSS', sub.rss)}${figure('Atom', sub.atom)}</dl>
-${sub.apps.length > 0 ? `<ul class="tally">${sub.apps.map((a) => `<li><span>${esc(a.name)}</span><span>${fmt(a.n)}</span></li>`).join('')}</ul>` : ''}</section>
+${sub.apps.length > 0 ? `<ul class="tally">${sub.apps.map((a) => `<li><span>${esc(a.name)}</span><span>${fmt(a.n)}</span></li>`).join('')}</ul>` : ''}
+${sub.unchecked.length > 0 ? `<p>${esc(uncheckedNote(sub.unchecked))}</p>` : ''}</section>
 </div>`,
   });
 }

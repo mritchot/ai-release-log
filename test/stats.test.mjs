@@ -1,7 +1,7 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, weeklyReport } from '../src/stats.ts';
+import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, visitorCode, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -63,9 +63,23 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(isFeedCrawler('curl/8.7.1'), true);
   assert.equal(subscribersOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 1,204 subscribers)'), 1204);
   assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
-  assert.equal(subscribersOf('NewsBlur Feed Fetcher - 22 subscribers - https://www.newsblur.com/site/1/x (Mozilla/5.0)'), 22);
-  assert.equal(subscribersOf('Mozilla/5.0 (compatible; Inoreader/1.0; +https://www.inoreader.com/feed-fetcher; 5 subscribers; )'), 5);
-  assert.equal(subscribersOf('Feedbin feed-id:1234 - 10 subscribers'), 10);
+  // NewsBlur and Inoreader publish their fetchers' addresses: believed from those addresses only
+  const newsblur = 'NewsBlur Feed Fetcher - 22 subscribers - https://www.newsblur.com/site/1/x (Mozilla/5.0)';
+  const inoreader = 'Mozilla/5.0 (compatible; Inoreader/1.0; +https://www.inoreader.com/feed-fetcher; 5 subscribers; )';
+  assert.equal(subscribersOf(newsblur, '65.108.152.3'), 22);
+  assert.equal(subscribersOf(newsblur, '65.21.184.110'), 22);
+  assert.equal(subscribersOf(newsblur, '2a01:4f9:c010:d20d::1'), 22);
+  assert.equal(subscribersOf(newsblur, '2A01:04F9:C010:D20D:0:0:0:1'), 22);
+  assert.equal(subscribersOf(inoreader, '149.28.114.120'), 5);
+  assert.equal(subscribersOf(inoreader, '92.247.181.0'), 5);
+  assert.equal(subscribersOf(inoreader, '92.247.181.63'), 5);
+  // another machine on the same networks, a malformed address, or none
+  for (const ip of ['65.108.152.4', '2a01:4f9:c010:d20d::2', '149.28.114.121', '92.247.181.64', '92.247.180.255', '::ffff:149.28.114.120', '149.28.114.120]', '149.28.114.300', '']) {
+    assert.equal(subscribersOf(newsblur, ip), null, ip);
+    assert.equal(subscribersOf(inoreader, ip), null, ip);
+  }
+  assert.equal(subscribersOf(inoreader), null);
+  assert.equal(subscribersOf('Feedbin feed-id:1234 - 10 subscribers', '198.51.100.9'), 10);
   assert.equal(subscribersOf('Mozilla/5.0 (compatible; theoldreader.com; support@theoldreader.com; 247 subscribers; feed-id=8296017201c609e1bac0ada4)'), 247);
   // only a known service's count is believed; any other reader counts once
   assert.equal(subscribersOf('Anything/1 (9999999 subscribers)'), null);
@@ -100,10 +114,15 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   await page('/labs/', today - DAY + 501, '9');
   await page('/feeds/', today - DAY + 502, '9');
   await page('/', today + 60, '4');
-  await feed('/feed.xml', today - DAY + 10, '5', 'Feedly/1.0 (+http://www.feedly.com/fetcher.html; 10 subscribers)', 10);
-  await feed('/feed.xml', today - DAY + 9000, '6', 'Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)', 12);
+  for (let hour = 0; hour < 8; hour++) {
+    const n = hour < 4 ? 10 : 12;
+    await feed('/feed.xml', today - DAY + hour * 3600 + 10, '5', `Feedly/1.0 (+http://www.feedly.com/fetcher.html; ${n} subscribers)`, n);
+  }
   await feed('/atom.xml?lab=openai', today - DAY + 20, '7', 'NetNewsWire (RSS Reader; https://netnewswire.com/)');
   await feed('/atom.xml?lab=openai', today - DAY + 30, '8', 'NetNewsWire (RSS Reader; https://netnewswire.com/)');
+  // the last second of the day before, and the first of today
+  await feed('/feed.xml', today - DAY - 1, '5', 'Feedly/1.0 (+http://www.feedly.com/fetcher.html; 900 subscribers)', 900);
+  await feed('/atom.xml?lab=openai', today, '10', 'NetNewsWire (RSS Reader; https://netnewswire.com/)');
   const s = await statsData(env.DB, NOW);
   assert.equal(s.today, 1);
   assert.equal(s.week, 3);
@@ -111,14 +130,36 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.equal(s.allTime, 4);
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
-  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }] });
+  // Feedly reported 10 and 12 in four hours each: the tie goes to the higher count
+  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], unchecked: ['Feedly'] });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
   assert.match(mail.text, /Visitors: 3\. The seven days before: 0\. All time: 4\./);
   assert.match(mail.text, /Feed subscribers on 2026-12-16: 14 \(RSS 12, Atom 2\)\./);
   assert.match(mail.text, /- Feedly: 12/);
+  assert.match(mail.text, /- NetNewsWire: 2\nCounts from Feedly are as reported and cannot be checked\.\n/);
   assert.match(mail.text, /Every source is working\./);
   assert.match(mail.text, /Stats: https:\/\/stats\.x\.test\//);
+});
+
+test('a day stored with one row per address and user agent keeps its largest counts, named as not checked', async () => {
+  const env = database();
+  const day = Date.parse('2026-12-16T00:00:00Z') / 1000;
+  const feedly = (n) => `Feedly/1.0 (+http://www.feedly.com/fetcher.html; ${n} subscribers)`;
+  // such a row carries the hashed code of its address and user agent
+  const hashed = async (ts, ip, ua, n) =>
+    env.DB.prepare("INSERT INTO views (ts, day, kind, path, visitor, browser, subscribers) VALUES (?1, '2026-12-16', 'feed', '/feed.xml', ?2, ?3, ?4)")
+      .bind(ts, await visitorCode('salt', '2026-12-16', ip, ua), readerOf(ua), n)
+      .run();
+  await hashed(day + 600, '203.0.113.30', feedly(120), 120);
+  await hashed(day + 4000, '203.0.113.31', feedly(121), 121);
+  await hashed(day + 700, '198.51.100.7', 'Mozilla/5.0 (compatible; Inoreader/1.0; 40 subscribers; )', 40);
+  // later that day counts are kept by the hour
+  await record(env.DB, 'salt', { ts: day + 7300, kind: 'feed', path: '/feed.xml', referrer: null, browser: 'Feedly', country: null, subscribers: 119 }, '203.0.113.30', feedly(119));
+  // three hours with a count would count Feedly once; its largest count stands
+  const { subscribers } = await statsData(env.DB, NOW);
+  assert.deepEqual(subscribers.apps, [{ name: 'Feedly', n: 121 }, { name: 'Inoreader', n: 40 }]);
+  assert.deepEqual(subscribers.unchecked, ['Feedly', 'Inoreader']);
 });
 
 test('a source is named in the alert once, the day after it breaks', () => {

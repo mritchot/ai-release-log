@@ -135,8 +135,8 @@ async function countFeed(request: Request, env: Env, path: string, now: number):
   if (!env.VISITOR_SALT) return;
   const ua = request.headers.get('user-agent');
   if (isFeedCrawler(ua) || request.headers.get('sec-fetch-dest') === 'document') return;
-  const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request), subscribers: subscribersOf(ua) };
   const ip = request.headers.get('cf-connecting-ip') ?? '';
+  const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request), subscribers: subscribersOf(ua, ip) };
   // over the limit the feed is still served; only the count is skipped
   if (!(await underLimit(env.FEED_LIMIT, ip))) return;
   await record(env.DB, env.VISITOR_SALT, visit, ip, ua ?? '');
