@@ -9,7 +9,8 @@ import './runtime.mjs';
 const { default: worker, Site } = await import('../src/index.ts');
 const { FAMILIES, PRODUCTS } = await import('../src/families.ts');
 const { SOURCES } = await import('../src/labs.ts');
-const { statsData } = await import('../src/stats.ts');
+const { record, statsData } = await import('../src/stats.ts');
+const { weeklyReport } = await import('../src/digest.ts');
 
 const site = new Site({}, { DB: database().DB, SITE_URL: 'https://aireleaselog.com' });
 const get = (path) => site.fetch(new Request(`https://aireleaselog.com${path}`));
@@ -46,6 +47,13 @@ test('the daily run prunes first, and a failed mail skips nothing after it', asy
   assert.equal(sent.length, 2);
   assert.match(sent[0], /Subject: AI Release Log: 1 source stopped working/);
   assert.match(sent[1], /Subject: AI Release Log: week to 2026-12-16/);
+  // the alert is plain text; the report has a text part and an HTML part
+  assert.match(sent[0], /Content-Type: text\/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n/);
+  const boundary = /boundary="(.+?)"/.exec(sent[1])?.[1] ?? '';
+  const parts = sent[1].split(`--${boundary}`).slice(1, 3).map((part) => Buffer.from(part.split('\r\n\r\n')[1] ?? '', 'base64').toString());
+  assert.match(parts[0] ?? '', /Failing for more than a day \(1\):\r\n- Anthropic, News: HTTP 403/);
+  assert.match(parts[1] ?? '', /^<!doctype html>[\s\S]+<\/html>$/);
+  assert.ok(sent[1].split('\r\n').every((l) => l.length <= 998));
   assert.equal(db.rows('SELECT count(*) AS n FROM views')[0].n, 0, 'old visits are pruned');
   assert.equal(errors.mock.callCount(), 1);
   assert.equal(errors.mock.calls[0].arguments[0], 'daily alert');
@@ -129,6 +137,82 @@ test('a beacon body over 4,096 bytes answers 413 and is not counted, by its leng
   assert.equal(views(), 1);
 });
 
+test('the stats page lists sources, labs, models and announcements, escaped, without inline style or script', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 6) });
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, DEV: '1' };
+  const page = async () => (await call(new Request('https://stats.aireleaselog.com/'), env)).text();
+  assert.equal([...(await page()).matchAll(/None yet/g)].length, 7);
+  await db.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES ('openai-1', 'openai', 'openai-news', 'https://openai.com/x', '<b>X</b>', 1, 1, 'model', 1)").bind().run();
+  const ts = Date.UTC(2026, 11, 16, 5) / 1000;
+  for (const [kind, path, referrer] of [['page', '/labs/openai/', '<i>ref</i>'], ['open', 'openai-1', null]]) await record(db.DB, 'salt', { ts, kind, path, referrer, browser: 'Firefox', country: 'SG' }, '1', 'UA');
+  const html = await page();
+  assert.match(html, /<dt>Opened an announcement<\/dt><dd>100% /);
+  assert.match(html, /<span>&lt;i&gt;ref&lt;\/i&gt;<\/span><span>1<\/span>/);
+  assert.match(html, /<span>Singapore<\/span><span>1<\/span>/);
+  assert.match(html, /<a href="https:\/\/openai\.com\/x"[^>]*>&lt;b&gt;X&lt;\/b&gt;<\/a> <span class="by">OpenAI<\/span>/);
+  assert.doesNotMatch(html, /<b>X|<i>ref|\sstyle=|<style/);
+});
+
+test('the stats page sets the own-visit cookie only behind Access, and a request that carries it is not counted', async () => {
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
+  const stats = (extra) => call(new Request('https://stats.aireleaselog.com/'), { ...env, ...extra });
+  assert.equal((await stats({})).headers.get('set-cookie'), null);
+  assert.equal((await stats({ DEV: '1' })).headers.get('set-cookie'), 'own_visit=1; Domain=aireleaselog.com; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Lax');
+  const count = () => db.rows('SELECT count(*) AS n FROM views')[0].n;
+  const own = (request) => {
+    request.headers.set('cookie', 'a=b; own_visit=1');
+    return request;
+  };
+  assert.equal((await call(own(beacon('p=%2F&r=')), env)).status, 204);
+  assert.equal((await call(own(feed('/feed.xml')), env)).status, 200);
+  assert.equal(count(), 0);
+  // no reader is sent the cookie
+  const answer = await call(beacon('p=%2F&r='), env);
+  assert.equal(answer.headers.get('set-cookie'), null);
+  await call(feed('/feed.xml'), env);
+  assert.equal(count(), 2);
+});
+
+test('the weekly mail shows the stats page\'s figures and lists in the same order, escaped, in both parts', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
+  const db = database();
+  const now = Date.now() / 1000;
+  await db.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES ('openai-1', 'openai', 'openai-news', 'https://openai.com/x?a=1&b=2', 'Introducing <X>', 1, 1, 'model', 1)").run();
+  // eight sources, so a list has rows past the first six
+  for (let i = 0; i < 8; i++) {
+    const visit = (kind, path, referrer = null) => record(db.DB, 'salt', { ts: now - 86400 + i, kind, path, referrer, browser: 'Firefox', country: 'SG' }, `${i}`, 'UA');
+    await visit('page', '/models/claude-opus/', `site${i}.test`);
+    if (i < 2) await visit('open', 'openai-1');
+  }
+  await record(db.DB, 'salt', { ts: now - 86400, kind: 'feed', path: '/feed.xml', referrer: null, browser: '<b>Reader</b>', country: null }, '9', 'UA');
+  const page = await (await call(new Request('https://stats.aireleaselog.com/'), { DB: db.DB, SITE_URL, DEV: '1' })).text();
+  const mail = await weeklyReport(db.DB, new Map(), now, SITE_URL);
+  const plain = (html) => html.replace(/<style>[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ');
+  const words = ['Visitors, 7 days', '8', '0 the week before', 'Visitors, 30 days', 'Opened an announcement', '25%', 'Where they come from', 'Sources', 'site0.test', 'site5.test', '2 more', 'Countries', 'Singapore', 'What they look for', 'Labs', 'Models', 'Claude Opus', 'Announcements opened', 'Introducing <X>', 'OpenAI', 'Feed subscribers', 'Feeds followed', 'Frontier', 'Reader apps', '<b>Reader</b>'];
+  for (const [name, text] of [['page', plain(page.slice(page.indexOf('<main')))], ['html', plain(mail.html.slice(mail.html.indexOf('<body')))], ['text', mail.text.replace(/\s+/g, ' ')]]) {
+    let at = 0;
+    for (const word of words) {
+      // the text part sets its headings in capitals
+      at = text.toLowerCase().indexOf(word.toLowerCase(), at);
+      assert.notEqual(at, -1, `${name}: ${word}`);
+    }
+  }
+  assert.match(mail.html, /href="https:\/\/openai\.com\/x\?a=1&amp;b=2"/);
+  assert.doesNotMatch(mail.html, /<b>|<X>/);
+  // the page folds the rest; the mail names how many there are
+  assert.doesNotMatch(mail.html + mail.text, /site6\.test/);
+});
+
+test('an announcement counts as opened only when the site lists it', async () => {
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
+  await db.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES ('openai-1', 'openai', 'openai-news', 'https://openai.com/x', 'X', 1, 1, 'model', 1)").bind().run();
+  for (const body of ['o=openai-1', 'o=openai-2', 'f=%2F%3Flab%3Dopenai']) assert.equal((await call(beacon(body), env)).status, 204);
+  assert.deepEqual(db.rows('SELECT kind, path FROM views ORDER BY id'), [{ kind: 'open', path: 'openai-1' }, { kind: 'filter', path: '/?lab=openai' }]);
+});
+
 /** A feed request from a service that reports a count, from address `ip`. */
 const service = (ua, ip, path = '/feed.xml') => new Request(`${SITE_URL}${path}`, { headers: { 'user-agent': ua, 'cf-connecting-ip': ip } });
 const INOREADER = (n) => `Mozilla/5.0 (compatible; Inoreader/1.0; +https://www.inoreader.com/feed-fetcher; ${n} subscribers; )`;
@@ -150,7 +234,6 @@ test('a service with published addresses is counted from one of them; the same u
   const { subscribers } = await statsData(db.DB, Date.UTC(2026, 11, 17, 1) / 1000);
   // the request from elsewhere counts once, as any reader does
   assert.deepEqual(subscribers.apps, [{ name: 'Inoreader', n: 41 }]);
-  assert.deepEqual(subscribers.unchecked, []);
 });
 
 /** A day of feed requests on 16 December, read as the stats page reads it
@@ -239,37 +322,16 @@ test('a count from a service without published addresses, on a feed it does not 
   await call(service(FEEDBIN(777_777), '198.51.100.10', '/feed.xml?type=model'), env);
   await call(service(OLD_READER(888_888), '198.51.100.10', '/feed.xml?type=research'), env);
   // each counts once, as any reader does
-  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 121 }, { name: 'Feedbin', n: 1 }, { name: 'theoldreader.com', n: 1 }]);
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 121 }, { name: 'Feedbin', n: 1 }, { name: 'The Old Reader', n: 1 }]);
   // three hours are not enough; the fourth is
   for (const hour of [10, 11]) {
     at(hour);
     await call(service(FEEDLY(9_999_999), '198.51.100.8', '/atom.xml?lab=openai'), env);
   }
-  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 121 }, { name: 'Feedbin', n: 1 }, { name: 'theoldreader.com', n: 1 }]);
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 121 }, { name: 'Feedbin', n: 1 }, { name: 'The Old Reader', n: 1 }]);
   at(12);
   await call(service(FEEDLY(9_999_999), '198.51.100.8', '/atom.xml?lab=openai'), env);
-  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 10_000_119 }, { name: 'Feedbin', n: 1 }, { name: 'theoldreader.com', n: 1 }]);
-});
-
-test('the stats page names the services whose counts cannot be checked, only when one stands above 1', async (t) => {
-  const { env, at, page } = feedDay(t);
-  const NOTE = /<p>Counts from (.+?) are as reported and cannot be checked\.<\/p>/;
-  for (let hour = 0; hour < 24; hour++) {
-    at(hour);
-    await call(service(INOREADER(40), '149.28.114.120'), env);
-    // a figure of 1 is what any reader counts
-    await call(service(FEEDBIN(1), '203.0.113.31'), env);
-  }
-  // a count sent in one hour counts once
-  at(9);
-  await call(service(FEEDLY(5000), '198.51.100.8', '/atom.xml?lab=openai'), env);
-  assert.doesNotMatch(await page(), NOTE);
-  for (const hour of [1, 2, 3, 4]) {
-    at(hour);
-    await call(service(FEEDLY(120), '203.0.113.30'), env);
-    await call(service(OLD_READER(7), '203.0.113.32'), env);
-  }
-  assert.equal(NOTE.exec(await page())?.[1], 'Feedly and theoldreader.com');
+  assert.deepEqual(await figure(), [{ name: 'Feedly', n: 10_000_119 }, { name: 'Feedbin', n: 1 }, { name: 'The Old Reader', n: 1 }]);
 });
 
 test('a feed read with search words is counted under its filters alone', async () => {

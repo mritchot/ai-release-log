@@ -1,7 +1,8 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, visitorCode, weeklyReport } from '../src/stats.ts';
+import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, trafficData, underLimit, visitorCode } from '../src/stats.ts';
+import { weeklyReport } from '../src/digest.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -15,11 +16,50 @@ test('a page or feed keeps its filters in one order, and never the search words'
   assert.equal(feedPath(new URL('https://aireleaselog.com/atom.xml?q=my+secret&weights=open&lab=openai')), '/atom.xml?lab=openai&weights=open');
   assert.equal(feedPath(new URL('https://aireleaselog.com/feed.xml?q=my+secret')), '/feed.xml');
   assert.equal(parseHit(new URLSearchParams({ p: '/nope/', r: '' }).toString()), null);
-  assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { path: '/', referrer: 'https://news.ycombinator.com/' });
+  assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { kind: 'page', path: '/', referrer: 'https://news.ycombinator.com/' });
+  // a lab's and a model family's own page count when the site has them
+  assert.equal(pagePath('/labs/openai/'), '/labs/openai/');
+  assert.equal(pagePath('/models/claude-opus/?x=1'), '/models/claude-opus/');
+  for (const path of ['/labs/nope/', '/models/nope/', '/labs/openai', '/labs/openai/x/']) assert.equal(pagePath(path), null, path);
+  // a filter chosen without a page load, and an announcement opened
+  assert.deepEqual(parseHit(new URLSearchParams({ f: '/?weights=open&lab=openai&q=my+secret' }).toString()), { kind: 'filter', path: '/?lab=openai&weights=open', referrer: null });
+  assert.equal(parseHit(new URLSearchParams({ f: '/?q=my+secret' }).toString()), null);
+  assert.deepEqual(parseHit(new URLSearchParams({ o: 'openai-1a2b3c' }).toString()), { kind: 'open', path: 'openai-1a2b3c', referrer: null });
+  assert.equal(parseHit(new URLSearchParams({ o: 'https://elsewhere.test/' }).toString()), null);
   assert.equal(readerOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), 'Feedly');
-  assert.equal(readerOf(null), 'Other');
+  assert.equal(readerOf(null), 'Unnamed software');
   assert.equal(readerOf('Mozilla/5.0 (compatible; Miniflux/2.2.6; +https://miniflux.app)'), 'Miniflux');
   assert.equal(readerOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'), 'Web browser');
+  assert.equal(readerOf('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Thunderbird/140.0'), 'Thunderbird');
+});
+
+test('a feed reader is found by the name it gives, wherever its user agent puts it', () => {
+  for (const [ua, name] of [
+    ['Tiny Tiny RSS/21.05-326850845 (https://tt-rss.org/)', 'Tiny Tiny RSS'],
+    ['Emacs Elfeed 3.4.2', 'Elfeed'],
+    ['SpaceCowboys Android RSS Reader / 2.13.5(371)', 'Feeder'],
+    ['NewsBlur Feed Fetcher - 12 subscribers - http://www.newsblur.com/site/1/x (Mozilla/5.0)', 'NewsBlur'],
+    ['Feedbin feed-id:1373711 - 10 subscribers', 'Feedbin'],
+    ['Unread%20RSS/312 CFNetwork/1498 Darwin/23.3.0', 'Unread RSS'],
+    ['newsbeuter/2.4 (Linux 3.2.0; i686; http://www.newsbeuter.org/) libcurl/7.22.0', 'newsbeuter'],
+    ['rss-parser', 'rss-parser'],
+    // after a browser's user agent
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) NetNewsWire', 'NetNewsWire'],
+    ['Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.21 (KHTML, like Gecko) akregator/4.11.5 Safari/537.21', 'Akregator'],
+    // only a link to its site
+    ['Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (+https://www.reader.example/fetcher)', 'reader.example'],
+    // no name: a script, or a reader that does not say
+    ['okhttp/4.12.0', 'Unnamed software'],
+    ['node', 'Unnamed software'],
+    ['Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1)', 'Web browser'],
+  ]) {
+    assert.equal(readerOf(ua), name, ua);
+    assert.equal(isFeedCrawler(ua), false, ua);
+  }
+  // Slack's feed app reads for its channels; its link previews do not
+  assert.equal(readerOf('Slackbot 1.0 (+https://api.slack.com/robots)'), 'Slack');
+  assert.equal(isFeedCrawler('Slackbot 1.0 (+https://api.slack.com/robots)'), false);
+  for (const ua of ['Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)', 'Polymarket-Bot/1.0', 'Mozilla/5.0 (compatible; YandoriRSSBot/1.0)']) assert.equal(isFeedCrawler(ua), true, ua);
 });
 
 test('a beacon body over 4,096 bytes is refused by its length or as it streams', async () => {
@@ -60,7 +100,7 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(isFeedCrawler('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), false);
   assert.equal(isFeedCrawler('NetNewsWire (RSS Reader; https://netnewswire.com/)'), false);
   assert.equal(isFeedCrawler('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'), true);
-  assert.equal(isFeedCrawler('curl/8.7.1'), true);
+  assert.equal(isFeedCrawler('Mozilla/5.0 (compatible; GoogleOther)'), true);
   assert.equal(subscribersOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 1,204 subscribers)'), 1204);
   assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
   // NewsBlur and Inoreader publish their fetchers' addresses: believed from those addresses only
@@ -131,15 +171,63 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
   // Feedly reported 10 and 12 in four hours each: the tie goes to the higher count
-  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], unchecked: ['Feedly'], moved: [] });
+  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], feeds: [{ name: 'Frontier', n: 12 }, { name: 'OpenAI', n: 2 }], moved: [], unnamed: 0 });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
-  assert.match(mail.text, /Visitors: 3\. The seven days before: 0\. All time: 4\./);
-  assert.match(mail.text, /Feed subscribers on 2026-12-16: 14 \(RSS 12, Atom 2\)\./);
-  assert.match(mail.text, /- Feedly: 12/);
-  assert.match(mail.text, /- NetNewsWire: 2\nCounts from Feedly are as reported and cannot be checked\.\n/);
+  assert.match(mail.text, /Visitors, 7 days: 3 \(0 the week before\)\nVisitors, 30 days: 4 \(4 all time\)\n/);
+  assert.match(mail.text, /Feed subscribers: 14 \(901 a week before\)|Feed subscribers: 14 \(yesterday\)/);
+  assert.match(mail.text, /- 2026-12-16: 2\n/);
+  assert.match(mail.text, /Reader apps\n- Feedly: 12\n- NetNewsWire: 2\n\nSOURCES\n/);
   assert.match(mail.text, /Every source is working\./);
   assert.match(mail.text, /Stats: https:\/\/stats\.x\.test\//);
+});
+
+test('crawlers stored under their own name and reads that name no reader are not subscribers', async () => {
+  const env = database();
+  const day = Date.parse('2026-12-16T00:00:00Z') / 1000;
+  const feed = (path, browser, ip) => record(env.DB, 'salt', { ts: day + 600, kind: 'feed', path, referrer: null, browser, country: 'US' }, ip, browser);
+  // stored before GoogleOther was on the crawler list
+  await feed('/feed.xml?lab=openai', 'GoogleOther', '1');
+  await feed('/atom.xml?lab=openai', 'GoogleOther', '1');
+  await feed('/feed.xml', 'Web browser', '2');
+  await feed('/atom.xml?lab=meta', 'Web browser', '3');
+  await feed('/feed.xml', 'Unnamed software', '5');
+  await feed('/feed.xml', 'Polymarket-Bot', '6');
+  await feed('/atom.xml', 'NetNewsWire', '4');
+  const { subscribers } = await statsData(env.DB, NOW);
+  assert.deepEqual(subscribers, { day: '2026-12-16', total: 1, rss: 0, atom: 1, apps: [{ name: 'NetNewsWire', n: 1 }], feeds: [{ name: 'Frontier', n: 1 }], moved: [], unnamed: 3 });
+});
+
+test('traffic: each visitor counts once a day under the site they came from, what they looked at and what they opened', async () => {
+  const env = database();
+  const at = Date.parse('2026-12-16T09:00:00Z') / 1000;
+  const visit = (kind, path, ts, ip, referrer = null, country = 'SG') => record(env.DB, 'salt', { ts, kind, path, referrer, browser: 'Firefox', country }, ip, 'UA');
+  await env.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES ('openai-1', 'openai', 'openai-news', 'https://openai.com/x', 'Introducing X', 1, 1, 'model', 1)").bind().run();
+  // from a link on Hacker News: the changelog, a lab filter, that lab's page and an announcement
+  await visit('page', '/', at, '1', 'news.ycombinator.com');
+  await visit('filter', '/?lab=openai&model=claude-opus', at + 10, '1');
+  await visit('page', '/labs/openai/', at + 20, '1');
+  await visit('open', 'openai-1', at + 30, '1');
+  // straight to a model's page, and an announcement that is no longer stored
+  await visit('page', '/models/claude-opus/', at, '2', null, null);
+  await visit('open', 'gone-1', at + 5, '2');
+  // three filters in three seconds are a reader's; three pages are a crawler's
+  for (const [i, lab] of ['openai', 'mistral', 'google'].entries()) await visit('filter', `/?lab=${lab}`, at + i, '2');
+  for (const [i, path] of ['/', '/labs/', '/feeds/'].entries()) await visit('page', path, at + i, '9', 'spam.test');
+  // an announcement opened without a page view belongs to no visitor
+  await visit('open', 'openai-1', at, '7');
+  const t = await trafficData(env.DB, NOW);
+  assert.deepEqual(t, {
+    opened: 2,
+    sources: [{ name: '', n: 1 }, { name: 'news.ycombinator.com', n: 1 }],
+    countries: [{ name: '', n: 1 }, { name: 'SG', n: 1 }],
+    labs: [{ name: 'OpenAI', n: 2 }, { name: 'Google', n: 1 }, { name: 'Mistral AI', n: 1 }],
+    models: [{ name: 'Claude Opus', n: 2 }],
+    announcements: [{ title: 'Introducing X', lab: 'OpenAI', url: 'https://openai.com/x', n: 1 }],
+    subscribersBefore: null,
+  });
+  // the same visitors the headline counts
+  assert.equal((await statsData(env.DB, NOW)).month, 2);
 });
 
 test('a day stored with one row per address and user agent keeps its largest counts, named as not checked', async () => {
@@ -159,7 +247,6 @@ test('a day stored with one row per address and user agent keeps its largest cou
   // three hours with a count would count Feedly once; its largest count stands
   const { subscribers } = await statsData(env.DB, NOW);
   assert.deepEqual(subscribers.apps, [{ name: 'Feedly', n: 121 }, { name: 'Inoreader', n: 40 }]);
-  assert.deepEqual(subscribers.unchecked, ['Feedly', 'Inoreader']);
 });
 
 test('a checked service seen only from unlisted addresses is named, until a listed address reports a count', async () => {
@@ -173,7 +260,7 @@ test('a checked service seen only from unlisted addresses is named, until a list
   assert.deepEqual(subscribers.apps, [{ name: 'Inoreader', n: 2 }]);
   assert.deepEqual(subscribers.moved, ['Inoreader']);
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
-  assert.match(mail.text, /- Inoreader: 2\nInoreader read the feeds only from addresses that are not on its published list, so its counts are not used\. The list may have changed\.\n/);
+  assert.match(mail.text, /- Inoreader: 2\n\nInoreader read the feeds only from addresses that are not on its published list, so its counts are not used\. The list may have changed\.\n/);
   // one of Inoreader's published addresses
   await feed(day + 7800, '149.28.114.120');
   ({ subscribers } = await statsData(env.DB, NOW));

@@ -1,20 +1,27 @@
-/** Visit counts, the weekly report and the alert for broken sources. Pure
+/** Visit counts and the alert for broken sources. Pure
  *  helpers and D1 queries only, so the tests run them under Node. The privacy
  *  scheme is the one ritchot.me uses: no cookie, nothing stored in the
- *  browser, and a visitor code that changes every day. */
-import { parseFilters, toQuery } from './filter.ts';
-import { LAB_BY_ID, SOURCES } from './labs.ts';
+ *  browser, and a visitor code that changes every day. The one cookie is the
+ *  author's own (OWN_VISIT below). */
+import { FAMILY_BY_ID } from './families.ts';
+import { describe, parseFilters, toQuery } from './filter.ts';
+import { hasSources, LAB_BY_ID, SOURCES } from './labs.ts';
 import type { SourceState } from './types.ts';
 import { fmt, isoDay } from './util.ts';
 
 export interface Mail {
   subject: string;
   text: string;
+  html?: string;
 }
 
 export interface Visit {
   ts: number;
-  kind: 'page' | 'feed';
+  /** A page load, a filter chosen without a page load, an announcement
+   *  opened on its lab's site, or a feed read. Only a page load makes a
+   *  visitor. */
+  kind: 'page' | 'filter' | 'open' | 'feed';
+  /** The page and its filters; for `open`, the announcement's id. */
   path: string;
   referrer: string | null;
   browser: string;
@@ -59,13 +66,65 @@ export function isStaleChrome(ua: string, now: Date): boolean {
   return Number(m[1]) < chromeMajorOn(now) - 10;
 }
 
-/** Search engines, AI crawlers, scanners and HTTP tools that fetch a feed
- *  without anyone subscribed. Feed readers name themselves "feed" or "RSS",
- *  so feeds use this list instead of the one above. */
+/** Search engines, AI crawlers and scanners that fetch a feed without anyone
+ *  subscribed. Feed readers name themselves "feed" or "RSS", so feeds use
+ *  this list instead of the one above. */
 const FEED_CRAWLER =
-  /googlebot|bingbot|applebot|yandex|baidu|petalbot|bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|perplexity|ccbot|amazonbot|ahrefs|semrush|mj12|dotbot|dataforseo|facebookexternalhit|meta-externalagent|duckduckbot|archive\.org|ia_archiver|curl\/|wget|python-requests|python-urllib|go-http-client|okhttp|java\/|headless/i;
+  /googlebot|googleother|google-inspectiontool|bingbot|applebot|yandex|baidu|petalbot|bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|perplexity|ccbot|amazonbot|ahrefs|semrush|mj12|dotbot|dataforseo|facebookexternalhit|meta-externalagent|duckduckbot|archive\.org|ia_archiver|headless/i;
 
-export const isFeedCrawler = (ua: string | null): boolean => !ua || ua.length < 6 || FEED_CRAWLER.test(ua);
+/** A name that says it is a crawler. READER_NAMES renames the few bots that
+ *  read feeds for subscribers. */
+const CRAWLER_NAME = /(?:bot|crawler|spider|scraper)\b/i;
+
+export const isFeedCrawler = (ua: string | null): boolean => FEED_CRAWLER.test(ua ?? '') || CRAWLER_NAME.test(readerOf(ua));
+
+/** The cookie that leaves the author's own visits out of the counts. Only
+ *  the stats page sets it, after Access lets the author in, for the site and
+ *  its subdomains. It holds no code and proves nothing: a visitor who sends
+ *  it only leaves themselves out. 400 days is the longest a browser keeps
+ *  one, and each visit to the stats page starts them again. */
+const OWN_VISIT = 'own_visit';
+
+export const ownVisitCookie = (site: string): string =>
+  `${OWN_VISIT}=1; Domain=${new URL(site).hostname}; Path=/; Max-Age=${400 * DAY}; Secure; HttpOnly; SameSite=Lax`;
+
+export const isOwnVisit = (cookie: string | null): boolean => (cookie ?? '').split(';').some((part) => part.trim() === `${OWN_VISIT}=1`);
+
+/** The name of a feed request that sends a browser's user agent and names no
+ *  reader. Scrapers send most of them, one address for each feed, so they are
+ *  stored but are not subscribers. */
+const PLAIN_BROWSER = 'Web browser';
+/** The name of a feed request with no user agent, or an HTTP library's own.
+ *  It can be a script or a reader that does not say its name, so it is
+ *  stored but is not a subscriber. */
+const UNNAMED = 'Unnamed software';
+const NO_READER: ReadonlySet<string> = new Set([PLAIN_BROWSER, UNNAMED]);
+
+/** Readers whose user agent gives another name, or their name in other
+ *  forms. */
+const READER_NAMES: readonly (readonly [RegExp, string])[] = [
+  [/^feedly(?:app|bot)?$/i, 'Feedly'],
+  // its fetcher and its phone apps
+  [/^newsblur\b/i, 'NewsBlur'],
+  [/^theoldreader\.com$/i, 'The Old Reader'],
+  // the Android app Feeder
+  [/^spacecowboys\b/i, 'Feeder'],
+  [/^emacs elfeed$/i, 'Elfeed'],
+  [/^akregator$/i, 'Akregator'],
+  [/^nextcloud-news$/i, 'Nextcloud News'],
+  // Slack's feed app; its link previews name themselves Slackbot-LinkExpanding
+  [/^slackbot$/i, 'Slack'],
+  [/^wp\.com feedbot$/i, 'WordPress.com Reader'],
+];
+
+/** The products a browser names after "Mozilla/5.0", with their versions. */
+const BROWSER_PRODUCTS =
+  /(?<=^|\s)(?:Mozilla|AppleWebKit|KHTML|like|Gecko|Version|Mobile|Safari|Chrome|Chromium|CriOS|FxiOS|Firefox|Edge?|EdgA|EdgiOS|OPR|OPT|OPX|Opera|Presto|Vivaldi|Brave|DuckDuckGo|Ddg|GSA|SamsungBrowser|YaBrowser|Yowser|UCBrowser|MiuiBrowser|HuaweiBrowser|QQBrowser|MQQBrowser|Whale|Electron|Ubuntu|Waterfox|LibreWolf|PaleMoon|Goanna|SeaMonkey|Epiphany|Falkon|Konqueror)(?:\/\S*)?(?=\s|$)/g;
+
+/** HTTP libraries and tools that send their own name when the software using
+ *  them sets none. */
+const HTTP_LIBRARY =
+  /^(?:(?:lib)?curl|wget2?|python(?:-requests|-urllib|-httpx)?|aiohttp|httpx|go-http-client|okhttp|java(?:-http-client)?|apache-http(?:async)?client|node(?:-fetch|\.js)?|undici|axios|got|deno|bun|dart|guzzlehttp|php|ruby|faraday|libwww-perl|lwp.*|cfnetwork|dalvik|winhttp|hackney|reqwest|ktor-client|embarcadero uri client)$/i;
 
 /** An IPv4 or IPv6 address as a number, with its width in bits. */
 function addressOf(ip: string): { n: bigint; bits: number } | null {
@@ -148,7 +207,8 @@ const SERVICES: ReadonlyMap<string, readonly Range[] | null> = new Map([
   // names no network; its example address no longer resolves (20-12-2026)
   ['Feedbin', null],
   // no published fetcher addresses
-  ['theoldreader.com', null],
+  ['The Old Reader', null],
+  ['BazQux', null],
 ]);
 
 /** The services whose fetchers' addresses are checked. */
@@ -156,10 +216,10 @@ const CHECKED: readonly string[] = [...SERVICES].filter(([, addresses]) => addre
 
 /** The subscriber count a feed service puts in its user agent: Feedly's
  *  "12 subscribers", NewsBlur's "5 subscribers", Inoreader's "3 subscribers",
- *  Feedbin's "10 subscribers", The Old Reader's "247 subscribers". A service
- *  that publishes its fetchers' addresses is believed only from one of them
- *  (`ip`, the request's address). Any other reader counts once, whatever its
- *  user agent says. */
+ *  Feedbin's "10 subscribers", The Old Reader's "247 subscribers", BazQux's
+ *  "3 subscribers". A service that publishes its fetchers' addresses is
+ *  believed only from one of them (`ip`, the request's address). Any other
+ *  reader counts once, whatever its user agent says. */
 export function subscribersOf(ua: string | null, ip = ''): number | null {
   const reader = readerOf(ua);
   if (!SERVICES.has(reader)) return null;
@@ -184,15 +244,33 @@ export function browserOf(ua: string | null, secChUa: string | null): string {
   return 'Other';
 }
 
-/** The reader's name from a feed request's user agent: "Feedly",
- *  "NetNewsWire", or "Miniflux" from "Mozilla/5.0 (compatible; Miniflux/2.2)".
- *  A plain browser string is "Web browser". */
+/** The name at the start of a user agent or a part of one, up to its
+ *  version, its comment or a "key:value" word: "Tiny Tiny RSS" from "Tiny
+ *  Tiny RSS/21.05 (https://tt-rss.org/)". Null when it names nothing. */
+function nameIn(text: string): string | null {
+  const head = text.trim().split(/[/();,|]|\s[-+]|\s+(?=v?\d|\S*[:=])/i, 1)[0] ?? '';
+  const name = head.replace(/[^\p{L}\p{N} ._&'-]/gu, '').trim().slice(0, 32).trim();
+  return /\p{L}/u.test(name) && name.length > 1 && !/^(?:https?|www)\b/i.test(name) ? name : null;
+}
+
+/** The reader's name from a feed request's user agent: "Feedly", or
+ *  "Miniflux" from "Mozilla/5.0 (compatible; Miniflux/2.2)". A reader that
+ *  adds its name to a browser's user agent is found by it, or by the site
+ *  the string links to. A user agent that names no reader is PLAIN_BROWSER
+ *  or UNNAMED. */
 export function readerOf(ua: string | null): string {
-  const text = ua ?? '';
-  const compatible = /\(compatible;\s*([A-Za-z][\w .-]{1,30}?)[/;)]/.exec(text)?.[1];
-  if (compatible && !/^MSIE\b/.test(compatible)) return compatible.trim();
-  if (/^Mozilla\//.test(text)) return 'Web browser';
-  return (/^([A-Za-z][\w .-]{1,30}?)[/ ;(]/.exec(text)?.[1] ?? 'Other').trim();
+  const text = (ua ?? '').slice(0, 512).replace(/%20/g, ' ');
+  let name: string | null;
+  if (/^(?:Mozilla|Opera)\//.test(text)) {
+    const compatible = nameIn(/\(compatible;([^()]*)/i.exec(text)?.[1] ?? '');
+    name = compatible && !/^(?:MSIE|Konqueror)$/i.test(compatible) ? compatible : null;
+    name ??= nameIn(text.replace(/\([^()]*\)/g, ' ').replace(BROWSER_PRODUCTS, ' '));
+    name ??= /https?:\/\/(?:www\.)?([a-z\d.-]{4,32})(?=[/:;,)\s]|$)/i.exec(text)?.[1]?.toLowerCase() ?? PLAIN_BROWSER;
+  } else {
+    name = nameIn(text) ?? UNNAMED;
+    if (HTTP_LIBRARY.test(name)) name = UNNAMED;
+  }
+  return READER_NAMES.find(([pattern]) => pattern.test(name))?.[1] ?? name;
 }
 
 /** The external host a visit came from, or null for direct and same-site. */
@@ -207,6 +285,9 @@ export function referrerHost(referer: string | null, self: string): string | nul
   return host.replace(/^www\./, '').slice(0, 253);
 }
 
+/** A lab's or a model family's own page. */
+const TOPIC = /^\/(labs|models)\/([^/]{1,60})\/$/;
+
 /** A page's path with its filters in one order, without the search words:
  *  those are the reader's own. Null when it is not one of the site's pages. */
 export function pagePath(raw: string): string | null {
@@ -216,7 +297,10 @@ export function pagePath(raw: string): string | null {
   } catch {
     return null;
   }
-  if (url.origin !== 'https://x.invalid' || !PAGES.has(url.pathname)) return null;
+  if (url.origin !== 'https://x.invalid') return null;
+  const topic = TOPIC.exec(url.pathname);
+  if (topic) return (topic[1] === 'labs' ? hasSources(topic[2] ?? '') : FAMILY_BY_ID.has(topic[2] ?? '')) ? url.pathname : null;
+  if (!PAGES.has(url.pathname)) return null;
   if (url.pathname !== '/') return url.pathname;
   url.searchParams.delete('q');
   url.searchParams.delete('show');
@@ -251,12 +335,19 @@ export async function readHit(request: Request): Promise<string | null> {
   }
 }
 
-/** What a page's beacon sends: the address and the referrer. */
-export function parseHit(body: string): { path: string; referrer: string | null } | null {
+/** What a page's beacon sends: the address and the referrer of a page load
+ *  (`p`, `r`), the address after a filter change (`f`), or the id of an
+ *  announcement opened (`o`). */
+export function parseHit(body: string): Pick<Visit, 'kind' | 'path' | 'referrer'> | null {
   if (body.length > MAX_HIT) return null;
   const params = new URLSearchParams(body);
-  const path = pagePath(params.get('p') ?? '');
-  return path ? { path, referrer: params.get('r') || null } : null;
+  const opened = params.get('o');
+  if (opened !== null) return /^[a-z\d.-]{1,80}$/.test(opened) ? { kind: 'open', path: opened, referrer: null } : null;
+  const filtered = params.get('f');
+  const path = pagePath(filtered ?? params.get('p') ?? '');
+  // without a filter it is the default view again, or a search
+  if (!path || (filtered !== null && !path.includes('?'))) return null;
+  return filtered === null ? { kind: 'page', path, referrer: params.get('r') || null } : { kind: 'filter', path, referrer: null };
 }
 
 /** Sixteen hex characters of SHA-256 over the secret, the UTC day, the
@@ -324,6 +415,9 @@ const broken = (states: Map<string, SourceState>, now: number): SourceState[] =>
 
 const line = (s: SourceState): string => `- ${sourceName(s.source)}: ${s.error ?? 'failing'}. Last read ${s.lastOk ? isoDay(s.lastOk) : 'never'}.`;
 
+/** A line for each source that is failing, for the weekly report. */
+export const failingSources = (states: Map<string, SourceState>, now: number): string[] => broken(states, now).map(line);
+
 /** The daily alert: sources that passed one day without a good read since
  *  the last alert. Null when none did, so a source that stays broken is
  *  named once here and then in each weekly report. */
@@ -350,6 +444,11 @@ type Row = Record<string, string | number | null>;
  *  ritchot.me's dashboard: no reader opens three pages in three seconds. */
 const BURST_SEC = 3;
 
+export interface Tally {
+  name: string;
+  n: number;
+}
+
 export interface Subscribers {
   /** The UTC day counted. */
   day: string;
@@ -357,15 +456,34 @@ export interface Subscribers {
   rss: number;
   atom: number;
   /** By reader app or service, largest first. */
-  apps: { name: string; n: number }[];
-  /** Services in `apps` with a figure above 1 on some feed that rests on a
-   *  count no address check backs, in the order of `apps`. */
-  unchecked: string[];
+  apps: Tally[];
+  /** By the filters a feed carries, both formats together, largest first. */
+  feeds: Tally[];
   /** Services whose fetchers' addresses are checked that read a feed on the
    *  day with no count from a listed address. Each request then counts as
    *  any other reader does, so the service's figure falls to a few. Its list
    *  has changed, or someone else sent its user agent. */
   moved: string[];
+  /** Reads that name no feed reader, which `total` leaves out. */
+  unnamed: number;
+}
+
+/** What visitors did in the last 30 UTC days, today included. Each figure
+ *  counts a visitor once a day, and lists hold the largest first. */
+export interface Traffic {
+  /** Visitors who opened an announcement on its lab's site. */
+  opened: number;
+  /** The site each visitor came from, '' when the browser named none. */
+  sources: Tally[];
+  /** Country codes, '' when unknown. */
+  countries: Tally[];
+  /** Labs and model families whose page or filter was opened. */
+  labs: Tally[];
+  models: Tally[];
+  announcements: { title: string; lab: string; url: string; n: number }[];
+  /** Feed subscribers a week before the day the page counts, or null when no
+   *  feed was read that day. */
+  subscribersBefore: number | null;
 }
 
 export interface Stats {
@@ -415,8 +533,6 @@ interface Figure {
   browser: string;
   path: string;
   n: number;
-  /** Whether the figure rests on a count no address check backs. */
-  unchecked: boolean;
 }
 
 /** The day's figure for each feed service and feed.
@@ -437,7 +553,7 @@ interface Figure {
  *
  *  Hashed rows are one per address and user agent, so their hours count
  *  addresses, not polls. A service and feed with any such row keeps its
- *  largest count, the rule those rows were stored under, and is unchecked. */
+ *  largest count, the rule those rows were stored under. */
 function serviceFigures(rows: readonly Row[]): Figure[] {
   const groups = new Map<string, Row[]>();
   for (const r of rows) {
@@ -450,15 +566,15 @@ function serviceFigures(rows: readonly Row[]): Figure[] {
     const browser = String(list[0]?.browser);
     const path = String(list[0]?.path);
     const hashed = list.some((r) => Number(r.hashed) === 1);
-    if (hashed || SERVICES.get(browser)) return { browser, path, n: list.reduce((n, r) => Math.max(n, Number(r.n)), 0), unchecked: hashed };
+    if (hashed || SERVICES.get(browser)) return { browser, path, n: list.reduce((n, r) => Math.max(n, Number(r.n)), 0) };
     // the threshold is on every hour with a count, not the winning count's
-    if (hoursIn(list.reduce((mask, r) => mask | Number(r.hours), 0)) < MIN_HOURS) return { browser, path, n: 1, unchecked: false };
+    if (hoursIn(list.reduce((mask, r) => mask | Number(r.hours), 0)) < MIN_HOURS) return { browser, path, n: 1 };
     let best = { n: 0, hours: -1 };
     for (const r of list) {
       const [n, hours] = [Number(r.n), hoursIn(Number(r.hours))];
       if (hours > best.hours || (hours === best.hours && n > best.n)) best = { n, hours };
     }
-    return { browser, path, n: best.n, unchecked: true };
+    return { browser, path, n: best.n };
   });
 }
 
@@ -480,11 +596,47 @@ export async function prune(db: D1Database, now: number): Promise<void> {
 
 const sum = (list: readonly { visitors: number }[]): number => list.reduce((n, d) => n + d.visitors, 0);
 
+const ranked = (counts: ReadonlyMap<string, number>): Tally[] => [...counts].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+
+/** One day's subscribers, from its SERVICE_COUNTS and READERS rows. */
+function subscribersFrom(day: string, services: readonly Row[], readers: readonly Row[]): Subscribers {
+  const figures = serviceFigures(services);
+  const counted = new Set(figures.map((f) => f.browser));
+  // rows stored before a crawler was recognized are left out here
+  const others = readers.filter((r) => !FEED_CRAWLER.test(String(r.browser)) && !CRAWLER_NAME.test(String(r.browser)));
+  const named = others.filter((r) => !NO_READER.has(String(r.browser)));
+  const seen = new Set(named.map((r) => String(r.browser)));
+  const apps = new Map<string, number>();
+  const feeds = new Map<string, number>();
+  let rss = 0;
+  let atom = 0;
+  for (const r of [...figures, ...named]) {
+    const n = Number(r.n);
+    const { pathname, searchParams } = new URL(String(r.path), 'https://x.invalid');
+    if (pathname === '/atom.xml') atom += n;
+    else rss += n;
+    apps.set(String(r.browser), (apps.get(String(r.browser)) ?? 0) + n);
+    const view = describe(parseFilters(searchParams));
+    feeds.set(view, (feeds.get(view) ?? 0) + n);
+  }
+  return {
+    day,
+    total: rss + atom,
+    rss,
+    atom,
+    apps: ranked(apps),
+    feeds: ranked(feeds),
+    moved: CHECKED.filter((name) => seen.has(name) && !counted.has(name)),
+    unnamed: others.reduce((n, r) => (NO_READER.has(String(r.browser)) ? n + Number(r.n) : n), 0),
+  };
+}
+
 /** Visitors and feed subscribers, as the stats page and the digest show
  *  them. A visitor counts once a UTC day; a visitor-day with three page views
  *  inside three seconds is a crawler's and is left out. Subscribers are the
  *  counts feed services report, plus each other reader once, on the last
- *  complete day. */
+ *  complete day. A row stored before its crawler was on the list is left out
+ *  by the name it was stored under. */
 export async function statsData(db: D1Database, now: number): Promise<Stats> {
   const today = isoDay(now);
   const yesterday = isoDay(now - DAY);
@@ -503,20 +655,6 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
       return { day, visitors: byDay.get(day) ?? 0 };
     });
   const days = span(0, 30);
-  const figures = serviceFigures(services ?? []);
-  const unchecked = new Set(figures.filter((f) => f.unchecked && f.n > 1).map((f) => f.browser));
-  const counted = new Set(figures.map((f) => f.browser));
-  const seen = new Set((readers ?? []).map((r) => String(r.browser)));
-  const apps = new Map<string, number>();
-  let rss = 0;
-  let atom = 0;
-  for (const r of [...figures, ...(readers ?? [])]) {
-    const n = Number(r.n);
-    if (String(r.path).startsWith('/atom.xml')) atom += n;
-    else rss += n;
-    apps.set(String(r.browser), (apps.get(String(r.browser)) ?? 0) + n);
-  }
-  const tally = [...apps].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   return {
     days,
     today: byDay.get(today) ?? 0,
@@ -524,43 +662,77 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
     lastWeek: sum(span(8, 7)),
     month: sum(days),
     allTime: Number(older?.[0]?.n ?? 0) + [...byDay.values()].reduce((a, b) => a + b, 0),
-    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: tally, unchecked: tally.filter((a) => unchecked.has(a.name)).map((a) => a.name), moved: CHECKED.filter((name) => seen.has(name) && !counted.has(name)) },
+    subscribers: subscribersFrom(yesterday, services ?? [], readers ?? []),
   };
 }
 
-/** The sentence that names the services whose counts cannot be checked. */
-export const uncheckedNote = (names: readonly string[]): string =>
-  `Counts from ${new Intl.ListFormat('en-US').format(names)} are as reported and cannot be checked.`;
+/** The most rows trafficData reads, newest first. */
+const TRAIL_LIMIT = 50_000;
+/** Announcements the stats page lists. */
+const TOP_OPENED = 10;
+
+/** Where visitors came from and what they looked for, for the stats page.
+ *  It leaves out the visitor-days VISITORS leaves out. */
+export async function trafficData(db: D1Database, now: number): Promise<Traffic> {
+  const [start, end] = [since(now, 8), since(now, 7)];
+  const [trail, services, readers] = (await db.batch<Row>([
+    db.prepare(`SELECT day, visitor, ts, kind, path, referrer, country FROM views WHERE kind IN ('page', 'filter', 'open') AND ts >= ?1 ORDER BY ts DESC LIMIT ${TRAIL_LIMIT}`).bind(since(now, 29)),
+    db.prepare(SERVICE_COUNTS).bind(start, end),
+    db.prepare(READERS).bind(start, end),
+  ])).map((r) => r.results);
+
+  const visitors = new Map<string, { pages: Row[]; rest: Row[] }>();
+  // oldest first; of two rows in one second, the one that names a site leads
+  for (const r of [...(trail ?? [])].sort((a, b) => Number(a.ts) - Number(b.ts) || Number(b.referrer !== null) - Number(a.referrer !== null))) {
+    const key = `${String(r.day)}|${String(r.visitor)}`;
+    let v = visitors.get(key);
+    if (!v) visitors.set(key, (v = { pages: [], rest: [] }));
+    (r.kind === 'page' ? v.pages : v.rest).push(r);
+  }
+
+  const tallies = { sources: new Map<string, number>(), countries: new Map<string, number>(), labs: new Map<string, number>(), models: new Map<string, number>(), opened: new Map<string, number>() };
+  const add = (map: Map<string, number>, names: Iterable<string>): void => {
+    for (const name of new Set(names)) map.set(name, (map.get(name) ?? 0) + 1);
+  };
+  let opened = 0;
+  for (const { pages, rest } of visitors.values()) {
+    const entry = pages[0];
+    if (!entry || pages.some((p, i) => i >= 2 && Number(p.ts) - Number(pages[i - 2]?.ts) <= BURST_SEC)) continue;
+    add(tallies.sources, [String(entry.referrer ?? '')]);
+    add(tallies.countries, [String(entry.country ?? '')]);
+    const views = [...pages, ...rest.filter((r) => r.kind === 'filter')].map((r) => new URL(String(r.path), 'https://x.invalid'));
+    const named = (kind: 'labs' | 'models', facet: 'lab' | 'model'): string[] =>
+      views.flatMap((u) => (u.pathname === '/' ? parseFilters(u.searchParams)[facet] : TOPIC.exec(u.pathname)?.[1] === kind ? [TOPIC.exec(u.pathname)?.[2] ?? ''] : []));
+    add(tallies.labs, named('labs', 'lab'));
+    add(tallies.models, named('models', 'model'));
+    const ids = rest.filter((r) => r.kind === 'open').map((r) => String(r.path));
+    add(tallies.opened, ids);
+    if (ids.length > 0) opened += 1;
+  }
+
+  const top = ranked(tallies.opened).slice(0, TOP_OPENED);
+  const entries = top.length === 0 ? [] : (await db.prepare(`SELECT id, lab, title, url FROM entries WHERE id IN (${top.map((_, i) => `?${i + 1}`).join(', ')})`).bind(...top.map((t) => t.name)).all<Row>()).results;
+  const byId = new Map(entries.map((e) => [String(e.id), e]));
+  return {
+    opened,
+    sources: ranked(tallies.sources),
+    countries: ranked(tallies.countries),
+    labs: ranked(tallies.labs).map(({ name, n }) => ({ name: LAB_BY_ID.get(name)?.name ?? name, n })),
+    models: ranked(tallies.models).map(({ name, n }) => ({ name: FAMILY_BY_ID.get(name)?.name ?? name, n })),
+    announcements: top.flatMap(({ name, n }) => {
+      const e = byId.get(name);
+      return e ? [{ title: String(e.title), lab: LAB_BY_ID.get(String(e.lab))?.name ?? String(e.lab), url: String(e.url), n }] : [];
+    }),
+    subscribersBefore: (services ?? []).length + (readers ?? []).length > 0 ? subscribersFrom(isoDay(start), services ?? [], readers ?? []).total : null,
+  };
+}
+
+/** The sentence that counts the feed reads left out because they name no
+ *  reader. */
+export const unnamedNote = (n: number): string => `${fmt(n)} more ${n === 1 ? 'read' : 'reads'} named no feed reader and ${n === 1 ? 'is' : 'are'} not counted.`;
 
 /** The sentence that names the services whose address lists may have changed. */
 export const movedNote = (names: readonly string[]): string => {
   const [their, lists] = names.length === 1 ? ['its', 'list'] : ['their', 'lists'];
   return `${new Intl.ListFormat('en-US').format(names)} read the feeds only from addresses that are not on ${their} published ${lists}, so ${their} counts are not used. The ${lists} may have changed.`;
 };
-
-/** The Thursday digest: visitors over the last seven complete days, feed
- *  subscribers, and every source that is failing. */
-export async function weeklyReport(db: D1Database, states: Map<string, SourceState>, now: number, site: string): Promise<Mail> {
-  const s = await statsData(db, now);
-  const sub = s.subscribers;
-  const down = broken(states, now);
-  return {
-    subject: `AI Release Log: week to ${isoDay(now - DAY)}`,
-    text: [
-      `Seven days to ${isoDay(now - DAY)}, in UTC days.`,
-      '',
-      `Visitors: ${fmt(s.week)}. The seven days before: ${fmt(s.lastWeek)}. All time: ${fmt(s.allTime)}.`,
-      '',
-      `Feed subscribers on ${sub.day}: ${fmt(sub.total)} (RSS ${fmt(sub.rss)}, Atom ${fmt(sub.atom)}).`,
-      ...sub.apps.slice(0, 8).map((a) => `- ${a.name}: ${fmt(a.n)}`),
-      ...(sub.unchecked.length > 0 ? [uncheckedNote(sub.unchecked)] : []),
-      ...(sub.moved.length > 0 ? [movedNote(sub.moved)] : []),
-      '',
-      down.length === 0 ? 'Every source is working.' : `Failing for more than a day (${down.length}):`,
-      ...down.map(line),
-      '',
-      `Stats: ${site.replace('://', '://stats.')}/`,
-      `Sources: ${site}/labs/`,
-    ].join('\n'),
-  };
-}

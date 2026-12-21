@@ -11,11 +11,12 @@ import { LAB_BY_ID, SOURCES } from './labs.ts';
 import { applyFilters, countOptions, parseFilters, resolve, topicOptions, unknownFilter } from './filter.ts';
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound, renderStats } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
+import { weeklyReport } from './digest.ts';
 import { send } from './email.ts';
 import { SITE_ORIGIN } from './site.ts';
 import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
-import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, underLimit, type Visit, weeklyReport } from './stats.ts';
+import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isOwnVisit, isStaleChrome, ownVisitCookie, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, trafficData, underLimit, type Visit } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -108,9 +109,10 @@ const countryOf = (request: Request): string | null => {
   return typeof c === 'string' ? c : null;
 };
 
-/** One page view, from the beacon a page sends once a person interacts. */
+/** One page view, filter change or announcement opened, from the beacon a
+ *  page sends once a person interacts. */
 async function hit(request: Request, body: string, env: Env, url: URL): Promise<void> {
-  if (!env.VISITOR_SALT) return;
+  if (!env.VISITOR_SALT || isOwnVisit(request.headers.get('cookie'))) return;
   const ua = request.headers.get('user-agent');
   const hints = request.headers.get('sec-ch-ua');
   // only this site's pages report; a post from elsewhere is forged
@@ -122,17 +124,18 @@ async function hit(request: Request, body: string, env: Env, url: URL): Promise<
   if (isBot(ua, hints) || isHosting(cf?.asOrganization) || isStaleChrome(ua ?? '', new Date())) return;
   const report = parseHit(body);
   if (!report) return;
-  const visit: Visit = { ts: Math.floor(Date.now() / 1000), kind: 'page', path: report.path, referrer: referrerHost(report.referrer, url.hostname), browser: browserOf(ua, hints), country: countryOf(request) };
+  const visit: Visit = { ts: Math.floor(Date.now() / 1000), kind: report.kind, path: report.path, referrer: referrerHost(report.referrer, url.hostname), browser: browserOf(ua, hints), country: countryOf(request) };
   const ip = request.headers.get('cf-connecting-ip') ?? '';
   // each new user agent is a new row, so the rows one client adds are capped
   if (!(await underLimit(env.HIT_LIMIT, ip))) return;
+  if (visit.kind === 'open' && !(await env.DB.prepare('SELECT 1 FROM entries WHERE id = ?1').bind(visit.path).first())) return;
   await record(env.DB, env.VISITOR_SALT, visit, ip, ua ?? '');
 }
 
 /** One feed reader, once a day per feed address. A crawler, or a person
  *  opening the feed in a browser tab, is not a subscriber. */
 async function countFeed(request: Request, env: Env, path: string, now: number): Promise<void> {
-  if (!env.VISITOR_SALT) return;
+  if (!env.VISITOR_SALT || isOwnVisit(request.headers.get('cookie'))) return;
   const ua = request.headers.get('user-agent');
   if (isFeedCrawler(ua) || request.headers.get('sec-fetch-dest') === 'document') return;
   const ip = request.headers.get('cf-connecting-ip') ?? '';
@@ -152,7 +155,8 @@ async function statsHost(request: Request, env: Env, url: URL, site: string): Pr
   // the numbers are the author's: Access lets only the author through
   if (url.pathname !== '/' || !(await verifyAccess(request, env))) return new Response(request.method === 'HEAD' ? null : renderNotFound(site), { status: 404, headers: html });
   const now = Math.floor(Date.now() / 1000);
-  return new Response(request.method === 'HEAD' ? null : renderStats(await statsData(env.DB, now), now, site), { headers: html });
+  const [stats, traffic] = await Promise.all([statsData(env.DB, now), trafficData(env.DB, now)]);
+  return new Response(request.method === 'HEAD' ? null : renderStats(stats, traffic, now, site), { headers: { ...html, 'set-cookie': ownVisitCookie(site) } });
 }
 
 function respond(request: Request, body: string, type: string, maxAge: number, status = 200): Response {

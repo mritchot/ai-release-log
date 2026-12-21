@@ -471,6 +471,7 @@ main {
 
 /* the disclosure mark: two hairline strokes, turned over when open */
 .facet summary::after,
+.folded summary::after,
 .toggle::after {
   content: '';
   flex: none;
@@ -484,6 +485,7 @@ main {
 
 .facet[open] > summary::after,
 .rest[open] > summary::after,
+.folded[open] > summary::after,
 .toggle[aria-expanded='true']::after {
   transform: translateY(0.15rem) rotate(225deg);
 }
@@ -1478,11 +1480,21 @@ a[href^="mailto:"],
 
 /* --- stats --- */
 
+/* closer than on the pages that are read through */
+.stats .group + .group {
+  margin-block-start: 2.75rem;
+}
+
+.stats .group > h2 {
+  padding-block-end: 0.75rem;
+}
+
 .figures {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 1.5rem;
-  margin-block-start: 1.5rem;
+  align-items: end;
+  gap: 1.25rem;
+  margin-block-start: 1.125rem;
 }
 
 @media (min-width: 40rem) {
@@ -1512,12 +1524,14 @@ a[href^="mailto:"],
   font-size: 0.8125rem;
 }
 
+.chart {
+  margin: 1.75rem 0 0;
+}
+
 .days {
   display: block;
   inline-size: 100%;
-  max-inline-size: 40rem;
-  block-size: auto;
-  margin-block-start: 2rem;
+  block-size: 11rem;
 }
 
 .days .bar {
@@ -1536,20 +1550,113 @@ a[href^="mailto:"],
 .days .base {
   stroke: var(--line);
   stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-start: 0.5rem;
+  color: var(--ink-faint);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pair {
+  display: grid;
+  gap: 1.5rem 3rem;
+  margin-block-start: 1.125rem;
+}
+
+@media (min-width: 48rem) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pair + div {
+  margin-block-start: 1.5rem;
+}
+
+.group h3:has(+ .tally, + .none-yet) {
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.none-yet {
+  margin-block-start: 0.5rem;
+  padding-block: 0.5rem;
+  border-block: 1px solid var(--line);
+  color: var(--ink-faint);
 }
 
 .tally {
-  max-inline-size: 40rem;
-  margin: 1.5rem 0 0;
+  margin: 0.5rem 0 0;
   padding: 0;
   list-style: none;
   border-block-start: 1px solid var(--line);
 }
 
 .tally li {
+  position: relative;
   display: flex;
   justify-content: space-between;
+  gap: 1rem;
   padding-block: 0.5rem;
   border-block-end: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* the figure's share of the largest, drawn over the row's rule */
+.tally svg {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -1px;
+  inline-size: 100%;
+  block-size: 2px;
+  fill: var(--ink);
+}
+
+/* a figure never breaks */
+.tally span + span {
+  flex: none;
+  overflow-wrap: normal;
+}
+
+.tally .by {
+  color: var(--ink-faint);
+}
+
+/* the rows past the first few */
+.folded summary {
+  display: flex;
+  align-items: center;
+  inline-size: fit-content;
+  padding-block: 0.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.folded summary::-webkit-details-marker {
+  display: none;
+}
+
+.folded summary::after {
+  margin-inline: 0.625rem 0;
+}
+
+.folded .tally {
+  margin-block-start: 0;
+}
+
+.pair ~ p {
+  margin-block-start: 1rem;
+}
+
+.pair ~ p + p {
+  margin-block-start: 0.25rem;
 }
