@@ -459,9 +459,6 @@ export interface Subscribers {
   apps: Tally[];
   /** By the filters a feed carries, both formats together, largest first. */
   feeds: Tally[];
-  /** Services in `apps` with a figure above 1 on some feed that rests on a
-   *  count no address check backs, in the order of `apps`. */
-  unchecked: string[];
   /** Services whose fetchers' addresses are checked that read a feed on the
    *  day with no count from a listed address. Each request then counts as
    *  any other reader does, so the service's figure falls to a few. Its list
@@ -536,8 +533,6 @@ interface Figure {
   browser: string;
   path: string;
   n: number;
-  /** Whether the figure rests on a count no address check backs. */
-  unchecked: boolean;
 }
 
 /** The day's figure for each feed service and feed.
@@ -558,7 +553,7 @@ interface Figure {
  *
  *  Hashed rows are one per address and user agent, so their hours count
  *  addresses, not polls. A service and feed with any such row keeps its
- *  largest count, the rule those rows were stored under, and is unchecked. */
+ *  largest count, the rule those rows were stored under. */
 function serviceFigures(rows: readonly Row[]): Figure[] {
   const groups = new Map<string, Row[]>();
   for (const r of rows) {
@@ -571,15 +566,15 @@ function serviceFigures(rows: readonly Row[]): Figure[] {
     const browser = String(list[0]?.browser);
     const path = String(list[0]?.path);
     const hashed = list.some((r) => Number(r.hashed) === 1);
-    if (hashed || SERVICES.get(browser)) return { browser, path, n: list.reduce((n, r) => Math.max(n, Number(r.n)), 0), unchecked: hashed };
+    if (hashed || SERVICES.get(browser)) return { browser, path, n: list.reduce((n, r) => Math.max(n, Number(r.n)), 0) };
     // the threshold is on every hour with a count, not the winning count's
-    if (hoursIn(list.reduce((mask, r) => mask | Number(r.hours), 0)) < MIN_HOURS) return { browser, path, n: 1, unchecked: false };
+    if (hoursIn(list.reduce((mask, r) => mask | Number(r.hours), 0)) < MIN_HOURS) return { browser, path, n: 1 };
     let best = { n: 0, hours: -1 };
     for (const r of list) {
       const [n, hours] = [Number(r.n), hoursIn(Number(r.hours))];
       if (hours > best.hours || (hours === best.hours && n > best.n)) best = { n, hours };
     }
-    return { browser, path, n: best.n, unchecked: true };
+    return { browser, path, n: best.n };
   });
 }
 
@@ -606,7 +601,6 @@ const ranked = (counts: ReadonlyMap<string, number>): Tally[] => [...counts].map
 /** One day's subscribers, from its SERVICE_COUNTS and READERS rows. */
 function subscribersFrom(day: string, services: readonly Row[], readers: readonly Row[]): Subscribers {
   const figures = serviceFigures(services);
-  const unchecked = new Set(figures.filter((f) => f.unchecked && f.n > 1).map((f) => f.browser));
   const counted = new Set(figures.map((f) => f.browser));
   // rows stored before a crawler was recognized are left out here
   const others = readers.filter((r) => !FEED_CRAWLER.test(String(r.browser)) && !CRAWLER_NAME.test(String(r.browser)));
@@ -625,15 +619,13 @@ function subscribersFrom(day: string, services: readonly Row[], readers: readonl
     const view = describe(parseFilters(searchParams));
     feeds.set(view, (feeds.get(view) ?? 0) + n);
   }
-  const tally = ranked(apps);
   return {
     day,
     total: rss + atom,
     rss,
     atom,
-    apps: tally,
+    apps: ranked(apps),
     feeds: ranked(feeds),
-    unchecked: tally.filter((a) => unchecked.has(a.name)).map((a) => a.name),
     moved: CHECKED.filter((name) => seen.has(name) && !counted.has(name)),
     unnamed: others.reduce((n, r) => (NO_READER.has(String(r.browser)) ? n + Number(r.n) : n), 0),
   };
@@ -734,10 +726,6 @@ export async function trafficData(db: D1Database, now: number): Promise<Traffic>
     subscribersBefore: (services ?? []).length + (readers ?? []).length > 0 ? subscribersFrom(isoDay(start), services ?? [], readers ?? []).total : null,
   };
 }
-
-/** The sentence that names the services whose counts cannot be checked. */
-export const uncheckedNote = (names: readonly string[]): string =>
-  `Counts from ${new Intl.ListFormat('en-US').format(names)} are as reported and cannot be checked.`;
 
 /** The sentence that counts the feed reads left out because they name no
  *  reader. */

@@ -171,13 +171,13 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
   // Feedly reported 10 and 12 in four hours each: the tie goes to the higher count
-  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], feeds: [{ name: 'Frontier', n: 12 }, { name: 'OpenAI', n: 2 }], unchecked: ['Feedly'], moved: [], unnamed: 0 });
+  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], feeds: [{ name: 'Frontier', n: 12 }, { name: 'OpenAI', n: 2 }], moved: [], unnamed: 0 });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
   assert.match(mail.text, /Visitors, 7 days: 3 \(0 the week before\)\nVisitors, 30 days: 4 \(4 all time\)\n/);
   assert.match(mail.text, /Feed subscribers: 14 \(901 a week before\)|Feed subscribers: 14 \(yesterday\)/);
   assert.match(mail.text, /- 2026-12-16: 2\n/);
-  assert.match(mail.text, /Reader apps\n- Feedly: 12\n- NetNewsWire: 2\n\nCounts from Feedly are as reported and cannot be checked\.\n/);
+  assert.match(mail.text, /Reader apps\n- Feedly: 12\n- NetNewsWire: 2\n\nSOURCES\n/);
   assert.match(mail.text, /Every source is working\./);
   assert.match(mail.text, /Stats: https:\/\/stats\.x\.test\//);
 });
@@ -195,7 +195,7 @@ test('crawlers stored under their own name and reads that name no reader are not
   await feed('/feed.xml', 'Polymarket-Bot', '6');
   await feed('/atom.xml', 'NetNewsWire', '4');
   const { subscribers } = await statsData(env.DB, NOW);
-  assert.deepEqual(subscribers, { day: '2026-12-16', total: 1, rss: 0, atom: 1, apps: [{ name: 'NetNewsWire', n: 1 }], feeds: [{ name: 'Frontier', n: 1 }], unchecked: [], moved: [], unnamed: 3 });
+  assert.deepEqual(subscribers, { day: '2026-12-16', total: 1, rss: 0, atom: 1, apps: [{ name: 'NetNewsWire', n: 1 }], feeds: [{ name: 'Frontier', n: 1 }], moved: [], unnamed: 3 });
 });
 
 test('traffic: each visitor counts once a day under the site they came from, what they looked at and what they opened', async () => {
@@ -247,7 +247,6 @@ test('a day stored with one row per address and user agent keeps its largest cou
   // three hours with a count would count Feedly once; its largest count stands
   const { subscribers } = await statsData(env.DB, NOW);
   assert.deepEqual(subscribers.apps, [{ name: 'Feedly', n: 121 }, { name: 'Inoreader', n: 40 }]);
-  assert.deepEqual(subscribers.unchecked, ['Feedly', 'Inoreader']);
 });
 
 test('a checked service seen only from unlisted addresses is named, until a listed address reports a count', async () => {

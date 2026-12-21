@@ -234,7 +234,6 @@ test('a service with published addresses is counted from one of them; the same u
   const { subscribers } = await statsData(db.DB, Date.UTC(2026, 11, 17, 1) / 1000);
   // the request from elsewhere counts once, as any reader does
   assert.deepEqual(subscribers.apps, [{ name: 'Inoreader', n: 41 }]);
-  assert.deepEqual(subscribers.unchecked, []);
 });
 
 /** A day of feed requests on 16 December, read as the stats page reads it
@@ -333,27 +332,6 @@ test('a count from a service without published addresses, on a feed it does not 
   at(12);
   await call(service(FEEDLY(9_999_999), '198.51.100.8', '/atom.xml?lab=openai'), env);
   assert.deepEqual(await figure(), [{ name: 'Feedly', n: 10_000_119 }, { name: 'Feedbin', n: 1 }, { name: 'The Old Reader', n: 1 }]);
-});
-
-test('the stats page names the services whose counts cannot be checked, only when one stands above 1', async (t) => {
-  const { env, at, page } = feedDay(t);
-  const NOTE = /<p>Counts from (.+?) are as reported and cannot be checked\.<\/p>/;
-  for (let hour = 0; hour < 24; hour++) {
-    at(hour);
-    await call(service(INOREADER(40), '149.28.114.120'), env);
-    // a figure of 1 is what any reader counts
-    await call(service(FEEDBIN(1), '203.0.113.31'), env);
-  }
-  // a count sent in one hour counts once
-  at(9);
-  await call(service(FEEDLY(5000), '198.51.100.8', '/atom.xml?lab=openai'), env);
-  assert.doesNotMatch(await page(), NOTE);
-  for (const hour of [1, 2, 3, 4]) {
-    at(hour);
-    await call(service(FEEDLY(120), '203.0.113.30'), env);
-    await call(service(OLD_READER(7), '203.0.113.32'), env);
-  }
-  assert.equal(NOTE.exec(await page())?.[1], 'Feedly and The Old Reader');
 });
 
 test('a feed read with search words is counted under its filters alone', async () => {

@@ -1,7 +1,7 @@
 /** What the stats page and the Thursday digest show: the same figures,
  *  sections, lists and order, so the two cannot differ. render.ts draws it
  *  as a page and digest.ts as a mail. */
-import { movedNote, uncheckedNote, unnamedNote, type Stats, type Traffic } from './stats.ts';
+import { movedNote, unnamedNote, type Stats, type Traffic } from './stats.ts';
 import { countryName, fmt } from './util.ts';
 
 export interface ListRow {
@@ -23,7 +23,7 @@ export interface View {
   days: Stats['days'];
   /** Two lists stand side by side; a third runs under them. */
   sections: { title: string; lists: List[] }[];
-  /** What the subscriber figures leave out or cannot check. */
+  /** What the subscriber figures leave out. */
   notes: string[];
 }
 
@@ -74,7 +74,6 @@ export function statsView(s: Stats, t: Traffic): View {
     ],
     notes: [
       ...(sub.unnamed > 0 ? [unnamedNote(sub.unnamed)] : []),
-      ...(sub.unchecked.length > 0 ? [uncheckedNote(sub.unchecked)] : []),
       ...(sub.moved.length > 0 ? [movedNote(sub.moved)] : []),
     ],
   };
