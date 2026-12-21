@@ -63,9 +63,14 @@ export function isStaleChrome(ua: string, now: Date): boolean {
  *  without anyone subscribed. Feed readers name themselves "feed" or "RSS",
  *  so feeds use this list instead of the one above. */
 const FEED_CRAWLER =
-  /googlebot|bingbot|applebot|yandex|baidu|petalbot|bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|perplexity|ccbot|amazonbot|ahrefs|semrush|mj12|dotbot|dataforseo|facebookexternalhit|meta-externalagent|duckduckbot|archive\.org|ia_archiver|curl\/|wget|python-requests|python-urllib|go-http-client|okhttp|java\/|headless/i;
+  /googlebot|googleother|google-inspectiontool|bingbot|applebot|yandex|baidu|petalbot|bytespider|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|perplexity|ccbot|amazonbot|ahrefs|semrush|mj12|dotbot|dataforseo|facebookexternalhit|meta-externalagent|duckduckbot|archive\.org|ia_archiver|curl\/|wget|python-requests|python-urllib|go-http-client|okhttp|java\/|headless/i;
 
 export const isFeedCrawler = (ua: string | null): boolean => !ua || ua.length < 6 || FEED_CRAWLER.test(ua);
+
+/** The name of a feed request that sends a browser's user agent and names no
+ *  reader. Scrapers send most of them, one address for each feed, so they are
+ *  stored but are not subscribers. */
+const PLAIN_BROWSER = 'Web browser';
 
 /** An IPv4 or IPv6 address as a number, with its width in bits. */
 function addressOf(ip: string): { n: bigint; bits: number } | null {
@@ -186,12 +191,13 @@ export function browserOf(ua: string | null, secChUa: string | null): string {
 
 /** The reader's name from a feed request's user agent: "Feedly",
  *  "NetNewsWire", or "Miniflux" from "Mozilla/5.0 (compatible; Miniflux/2.2)".
- *  A plain browser string is "Web browser". */
+ *  Thunderbird names itself after a browser string; any other browser string
+ *  is PLAIN_BROWSER. */
 export function readerOf(ua: string | null): string {
   const text = ua ?? '';
   const compatible = /\(compatible;\s*([A-Za-z][\w .-]{1,30}?)[/;)]/.exec(text)?.[1];
   if (compatible && !/^MSIE\b/.test(compatible)) return compatible.trim();
-  if (/^Mozilla\//.test(text)) return 'Web browser';
+  if (/^Mozilla\//.test(text)) return /\bThunderbird\//.test(text) ? 'Thunderbird' : PLAIN_BROWSER;
   return (/^([A-Za-z][\w .-]{1,30}?)[/ ;(]/.exec(text)?.[1] ?? 'Other').trim();
 }
 
@@ -366,6 +372,8 @@ export interface Subscribers {
    *  any other reader does, so the service's figure falls to a few. Its list
    *  has changed, or someone else sent its user agent. */
   moved: string[];
+  /** Reads by plain browsers, which `total` leaves out. */
+  browsers: number;
 }
 
 export interface Stats {
@@ -484,7 +492,8 @@ const sum = (list: readonly { visitors: number }[]): number => list.reduce((n, d
  *  them. A visitor counts once a UTC day; a visitor-day with three page views
  *  inside three seconds is a crawler's and is left out. Subscribers are the
  *  counts feed services report, plus each other reader once, on the last
- *  complete day. */
+ *  complete day. A row stored before its crawler was on the list is left out
+ *  by the name it was stored under. */
 export async function statsData(db: D1Database, now: number): Promise<Stats> {
   const today = isoDay(now);
   const yesterday = isoDay(now - DAY);
@@ -506,11 +515,13 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
   const figures = serviceFigures(services ?? []);
   const unchecked = new Set(figures.filter((f) => f.unchecked && f.n > 1).map((f) => f.browser));
   const counted = new Set(figures.map((f) => f.browser));
-  const seen = new Set((readers ?? []).map((r) => String(r.browser)));
+  const others = (readers ?? []).filter((r) => !FEED_CRAWLER.test(String(r.browser)));
+  const named = others.filter((r) => r.browser !== PLAIN_BROWSER);
+  const seen = new Set(named.map((r) => String(r.browser)));
   const apps = new Map<string, number>();
   let rss = 0;
   let atom = 0;
-  for (const r of [...figures, ...(readers ?? [])]) {
+  for (const r of [...figures, ...named]) {
     const n = Number(r.n);
     if (String(r.path).startsWith('/atom.xml')) atom += n;
     else rss += n;
@@ -524,7 +535,7 @@ export async function statsData(db: D1Database, now: number): Promise<Stats> {
     lastWeek: sum(span(8, 7)),
     month: sum(days),
     allTime: Number(older?.[0]?.n ?? 0) + [...byDay.values()].reduce((a, b) => a + b, 0),
-    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: tally, unchecked: tally.filter((a) => unchecked.has(a.name)).map((a) => a.name), moved: CHECKED.filter((name) => seen.has(name) && !counted.has(name)) },
+    subscribers: { day: yesterday, total: rss + atom, rss, atom, apps: tally, unchecked: tally.filter((a) => unchecked.has(a.name)).map((a) => a.name), moved: CHECKED.filter((name) => seen.has(name) && !counted.has(name)), browsers: others.reduce((n, r) => (r.browser === PLAIN_BROWSER ? n + Number(r.n) : n), 0) },
   };
 }
 

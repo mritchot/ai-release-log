@@ -20,6 +20,7 @@ test('a page or feed keeps its filters in one order, and never the search words'
   assert.equal(readerOf(null), 'Other');
   assert.equal(readerOf('Mozilla/5.0 (compatible; Miniflux/2.2.6; +https://miniflux.app)'), 'Miniflux');
   assert.equal(readerOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'), 'Web browser');
+  assert.equal(readerOf('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Thunderbird/140.0'), 'Thunderbird');
 });
 
 test('a beacon body over 4,096 bytes is refused by its length or as it streams', async () => {
@@ -60,6 +61,7 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(isFeedCrawler('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), false);
   assert.equal(isFeedCrawler('NetNewsWire (RSS Reader; https://netnewswire.com/)'), false);
   assert.equal(isFeedCrawler('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'), true);
+  assert.equal(isFeedCrawler('Mozilla/5.0 (compatible; GoogleOther)'), true);
   assert.equal(isFeedCrawler('curl/8.7.1'), true);
   assert.equal(subscribersOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 1,204 subscribers)'), 1204);
   assert.equal(subscribersOf('NetNewsWire (RSS Reader)'), null);
@@ -131,7 +133,7 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
   // Feedly reported 10 and 12 in four hours each: the tie goes to the higher count
-  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], unchecked: ['Feedly'], moved: [] });
+  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], unchecked: ['Feedly'], moved: [], browsers: 0 });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
   assert.match(mail.text, /Visitors: 3\. The seven days before: 0\. All time: 4\./);
@@ -140,6 +142,20 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.match(mail.text, /- NetNewsWire: 2\nCounts from Feedly are as reported and cannot be checked\.\n/);
   assert.match(mail.text, /Every source is working\./);
   assert.match(mail.text, /Stats: https:\/\/stats\.x\.test\//);
+});
+
+test('crawlers stored under their own name and plain browsers are not subscribers', async () => {
+  const env = database();
+  const day = Date.parse('2026-12-16T00:00:00Z') / 1000;
+  const feed = (path, browser, ip) => record(env.DB, 'salt', { ts: day + 600, kind: 'feed', path, referrer: null, browser, country: 'US' }, ip, browser);
+  // stored before GoogleOther was on the crawler list
+  await feed('/feed.xml?lab=openai', 'GoogleOther', '1');
+  await feed('/atom.xml?lab=openai', 'GoogleOther', '1');
+  await feed('/feed.xml', 'Web browser', '2');
+  await feed('/atom.xml?lab=meta', 'Web browser', '3');
+  await feed('/atom.xml', 'NetNewsWire', '4');
+  const { subscribers } = await statsData(env.DB, NOW);
+  assert.deepEqual(subscribers, { day: '2026-12-16', total: 1, rss: 0, atom: 1, apps: [{ name: 'NetNewsWire', n: 1 }], unchecked: [], moved: [], browsers: 2 });
 });
 
 test('a day stored with one row per address and user agent keeps its largest counts, named as not checked', async () => {
