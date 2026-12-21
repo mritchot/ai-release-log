@@ -1,18 +1,31 @@
 /* Counts this page view once a person interacts with the page: a wheel turn,
-   tap, key press or pointer movement. Sends the address and the referrer,
-   nothing else; sets no cookie and stores nothing. */
+   tap, key press or pointer movement. Then counts each filter chosen and
+   each announcement opened. Sends the address and the referrer, the new
+   address, or the announcement's id, nothing else; sets no cookie and
+   stores nothing. */
 (function () {
   'use strict';
   if (navigator.webdriver || location.hostname.indexOf('stats.') === 0) return;
   var events = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart'];
-  function send(e) {
-    if (!e.isTrusted) return;
-    events.forEach(function (n) { removeEventListener(n, send, true); });
-    var body = new URLSearchParams({ p: location.pathname + location.search, r: document.referrer });
+  function post(fields) {
+    var body = new URLSearchParams(fields);
     if (!(navigator.sendBeacon && navigator.sendBeacon('/hit', body))) {
       fetch('/hit', { method: 'POST', body: body, keepalive: true }).catch(function () {});
     }
   }
+  function send(e) {
+    if (!e.isTrusted) return;
+    events.forEach(function (n) { removeEventListener(n, send, true); });
+    post({ p: location.pathname + location.search, r: document.referrer });
+  }
+  function open(e) {
+    var a = e.isTrusted && e.button < 2 && e.target.closest('.post .title a');
+    if (a) post({ o: a.closest('.post').id.slice(2) });
+  }
+  addEventListener('click', open);
+  addEventListener('auxclick', open);
+  /* the filters say when they have changed the address */
+  document.addEventListener('filtered', function () { post({ f: location.pathname + location.search }); });
   events.forEach(function (n) { addEventListener(n, send, { capture: true, passive: true }); });
 })();
 
@@ -177,6 +190,7 @@
         shown = url.split('#')[0];
         moving = false;
         if (step) history[step + 'State'](null, '', url);
+        if (step === 'push') document.dispatchEvent(new Event('filtered'));
         return true;
       })
       .catch(function (err) {

@@ -9,7 +9,7 @@ import './runtime.mjs';
 const { default: worker, Site } = await import('../src/index.ts');
 const { FAMILIES, PRODUCTS } = await import('../src/families.ts');
 const { SOURCES } = await import('../src/labs.ts');
-const { statsData } = await import('../src/stats.ts');
+const { record, statsData } = await import('../src/stats.ts');
 
 const site = new Site({}, { DB: database().DB, SITE_URL: 'https://aireleaselog.com' });
 const get = (path) => site.fetch(new Request(`https://aireleaselog.com${path}`));
@@ -127,6 +127,31 @@ test('a beacon body over 4,096 bytes answers 413 and is not counted, by its leng
   assert.equal(views(), 0);
   assert.equal((await call(beacon('p=%2F&r='), env)).status, 204);
   assert.equal(views(), 1);
+});
+
+test('the stats page lists sources, labs, models and announcements, escaped, without inline style or script', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 6) });
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, DEV: '1' };
+  const page = async () => (await call(new Request('https://stats.aireleaselog.com/'), env)).text();
+  assert.equal([...(await page()).matchAll(/None yet/g)].length, 7);
+  await db.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES ('openai-1', 'openai', 'openai-news', 'https://openai.com/x', '<b>X</b>', 1, 1, 'model', 1)").bind().run();
+  const ts = Date.UTC(2026, 11, 16, 5) / 1000;
+  for (const [kind, path, referrer] of [['page', '/labs/openai/', '<i>ref</i>'], ['open', 'openai-1', null]]) await record(db.DB, 'salt', { ts, kind, path, referrer, browser: 'Firefox', country: 'SG' }, '1', 'UA');
+  const html = await page();
+  assert.match(html, /<dt>Opened an announcement<\/dt><dd>100% /);
+  assert.match(html, /<span>&lt;i&gt;ref&lt;\/i&gt;<\/span><span>1<\/span>/);
+  assert.match(html, /<span>Singapore<\/span><span>1<\/span>/);
+  assert.match(html, /<a href="https:\/\/openai\.com\/x"[^>]*>&lt;b&gt;X&lt;\/b&gt;<\/a> <span class="by">OpenAI<\/span>/);
+  assert.doesNotMatch(html, /<b>X|<i>ref|\sstyle=|<style/);
+});
+
+test('an announcement counts as opened only when the site lists it', async () => {
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
+  await db.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES ('openai-1', 'openai', 'openai-news', 'https://openai.com/x', 'X', 1, 1, 'model', 1)").bind().run();
+  for (const body of ['o=openai-1', 'o=openai-2', 'f=%2F%3Flab%3Dopenai']) assert.equal((await call(beacon(body), env)).status, 204);
+  assert.deepEqual(db.rows('SELECT kind, path FROM views ORDER BY id'), [{ kind: 'open', path: 'openai-1' }, { kind: 'filter', path: '/?lab=openai' }]);
 });
 
 /** A feed request from a service that reports a count, from address `ip`. */

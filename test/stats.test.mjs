@@ -1,7 +1,7 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, underLimit, visitorCode, weeklyReport } from '../src/stats.ts';
+import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, trafficData, underLimit, visitorCode, weeklyReport } from '../src/stats.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -15,7 +15,16 @@ test('a page or feed keeps its filters in one order, and never the search words'
   assert.equal(feedPath(new URL('https://aireleaselog.com/atom.xml?q=my+secret&weights=open&lab=openai')), '/atom.xml?lab=openai&weights=open');
   assert.equal(feedPath(new URL('https://aireleaselog.com/feed.xml?q=my+secret')), '/feed.xml');
   assert.equal(parseHit(new URLSearchParams({ p: '/nope/', r: '' }).toString()), null);
-  assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { path: '/', referrer: 'https://news.ycombinator.com/' });
+  assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { kind: 'page', path: '/', referrer: 'https://news.ycombinator.com/' });
+  // a lab's and a model family's own page count when the site has them
+  assert.equal(pagePath('/labs/openai/'), '/labs/openai/');
+  assert.equal(pagePath('/models/claude-opus/?x=1'), '/models/claude-opus/');
+  for (const path of ['/labs/nope/', '/models/nope/', '/labs/openai', '/labs/openai/x/']) assert.equal(pagePath(path), null, path);
+  // a filter chosen without a page load, and an announcement opened
+  assert.deepEqual(parseHit(new URLSearchParams({ f: '/?weights=open&lab=openai&q=my+secret' }).toString()), { kind: 'filter', path: '/?lab=openai&weights=open', referrer: null });
+  assert.equal(parseHit(new URLSearchParams({ f: '/?q=my+secret' }).toString()), null);
+  assert.deepEqual(parseHit(new URLSearchParams({ o: 'openai-1a2b3c' }).toString()), { kind: 'open', path: 'openai-1a2b3c', referrer: null });
+  assert.equal(parseHit(new URLSearchParams({ o: 'https://elsewhere.test/' }).toString()), null);
   assert.equal(readerOf('Feedly/1.0 (+http://www.feedly.com/fetcher.html; 12 subscribers)'), 'Feedly');
   assert.equal(readerOf(null), 'Other');
   assert.equal(readerOf('Mozilla/5.0 (compatible; Miniflux/2.2.6; +https://miniflux.app)'), 'Miniflux');
@@ -133,7 +142,7 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-2), { day: '2026-12-16', visitors: 2 });
   // Feedly reported 10 and 12 in four hours each: the tie goes to the higher count
-  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], unchecked: ['Feedly'], moved: [], browsers: 0 });
+  assert.deepEqual(s.subscribers, { day: '2026-12-16', total: 14, rss: 12, atom: 2, apps: [{ name: 'Feedly', n: 12 }, { name: 'NetNewsWire', n: 2 }], feeds: [{ name: 'Frontier', n: 12 }, { name: 'OpenAI', n: 2 }], unchecked: ['Feedly'], moved: [], browsers: 0 });
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
   assert.match(mail.text, /Visitors: 3\. The seven days before: 0\. All time: 4\./);
@@ -155,7 +164,39 @@ test('crawlers stored under their own name and plain browsers are not subscriber
   await feed('/atom.xml?lab=meta', 'Web browser', '3');
   await feed('/atom.xml', 'NetNewsWire', '4');
   const { subscribers } = await statsData(env.DB, NOW);
-  assert.deepEqual(subscribers, { day: '2026-12-16', total: 1, rss: 0, atom: 1, apps: [{ name: 'NetNewsWire', n: 1 }], unchecked: [], moved: [], browsers: 2 });
+  assert.deepEqual(subscribers, { day: '2026-12-16', total: 1, rss: 0, atom: 1, apps: [{ name: 'NetNewsWire', n: 1 }], feeds: [{ name: 'Frontier', n: 1 }], unchecked: [], moved: [], browsers: 2 });
+});
+
+test('traffic: each visitor counts once a day under the site they came from, what they looked at and what they opened', async () => {
+  const env = database();
+  const at = Date.parse('2026-12-16T09:00:00Z') / 1000;
+  const visit = (kind, path, ts, ip, referrer = null, country = 'SG') => record(env.DB, 'salt', { ts, kind, path, referrer, browser: 'Firefox', country }, ip, 'UA');
+  await env.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES ('openai-1', 'openai', 'openai-news', 'https://openai.com/x', 'Introducing X', 1, 1, 'model', 1)").bind().run();
+  // from a link on Hacker News: the changelog, a lab filter, that lab's page and an announcement
+  await visit('page', '/', at, '1', 'news.ycombinator.com');
+  await visit('filter', '/?lab=openai&model=claude-opus', at + 10, '1');
+  await visit('page', '/labs/openai/', at + 20, '1');
+  await visit('open', 'openai-1', at + 30, '1');
+  // straight to a model's page, and an announcement that is no longer stored
+  await visit('page', '/models/claude-opus/', at, '2', null, null);
+  await visit('open', 'gone-1', at + 5, '2');
+  // three filters in three seconds are a reader's; three pages are a crawler's
+  for (const [i, lab] of ['openai', 'mistral', 'google'].entries()) await visit('filter', `/?lab=${lab}`, at + i, '2');
+  for (const [i, path] of ['/', '/labs/', '/feeds/'].entries()) await visit('page', path, at + i, '9', 'spam.test');
+  // an announcement opened without a page view belongs to no visitor
+  await visit('open', 'openai-1', at, '7');
+  const t = await trafficData(env.DB, NOW);
+  assert.deepEqual(t, {
+    opened: 2,
+    sources: [{ name: '', n: 1 }, { name: 'news.ycombinator.com', n: 1 }],
+    countries: [{ name: '', n: 1 }, { name: 'SG', n: 1 }],
+    labs: [{ name: 'OpenAI', n: 2 }, { name: 'Google', n: 1 }, { name: 'Mistral AI', n: 1 }],
+    models: [{ name: 'Claude Opus', n: 2 }],
+    announcements: [{ title: 'Introducing X', lab: 'OpenAI', url: 'https://openai.com/x', n: 1 }],
+    subscribersBefore: null,
+  });
+  // the same visitors the headline counts
+  assert.equal((await statsData(env.DB, NOW)).month, 2);
 });
 
 test('a day stored with one row per address and user agent keeps its largest counts, named as not checked', async () => {
