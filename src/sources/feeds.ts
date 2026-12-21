@@ -124,7 +124,8 @@ export const FEEDS: readonly Source[] = [
     keep: (i) => /\b(?:MAI-\w+|Phi-\d|VibeVoice|Speech LLM)\b/i.test(i.title),
   },
   {
-    id: 'microsoft-source', lab: 'microsoft', name: 'Microsoft Source, AI launches', url: 'https://news.microsoft.com/source/topics/ai/feed/', page: 'https://news.microsoft.com/source/topics/ai/', parse: untold(parseFeed), type: 'company', hosts: ['news.microsoft.com'],
+    // with a trailing slash this address redirects to itself
+    id: 'microsoft-source', lab: 'microsoft', name: 'Microsoft Source, AI launches', url: 'https://news.microsoft.com/source/topics/ai/feed', page: 'https://news.microsoft.com/source/topics/ai/', parse: untold(parseFeed), type: 'company', hosts: ['news.microsoft.com'],
     keep: (i) => /\b(?:introducing|announc\w+|launch\w*|unveil\w*)\b/i.test(i.title),
   },
   hfBlog('microsoft', 'microsoft', 'research'),
