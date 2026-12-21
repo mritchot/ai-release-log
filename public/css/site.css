@@ -1480,11 +1480,21 @@ a[href^="mailto:"],
 
 /* --- stats --- */
 
+/* closer than on the pages that are read through */
+.stats .group + .group {
+  margin-block-start: 2.75rem;
+}
+
+.stats .group > h2 {
+  padding-block-end: 0.75rem;
+}
+
 .figures {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 1.5rem;
-  margin-block-start: 1.5rem;
+  align-items: end;
+  gap: 1.25rem;
+  margin-block-start: 1.125rem;
 }
 
 @media (min-width: 40rem) {
@@ -1515,7 +1525,7 @@ a[href^="mailto:"],
 }
 
 .chart {
-  margin: 2.5rem 0 0;
+  margin: 1.75rem 0 0;
 }
 
 .days {
@@ -1555,8 +1565,8 @@ a[href^="mailto:"],
 
 .pair {
   display: grid;
-  gap: 2.5rem 3rem;
-  margin-block-start: 1.5rem;
+  gap: 1.5rem 3rem;
+  margin-block-start: 1.125rem;
 }
 
 @media (min-width: 48rem) {
@@ -1566,7 +1576,7 @@ a[href^="mailto:"],
 }
 
 .pair + div {
-  margin-block-start: 2.5rem;
+  margin-block-start: 1.5rem;
 }
 
 .group h3:has(+ .tally, + .none-yet) {
@@ -1644,9 +1654,9 @@ a[href^="mailto:"],
 }
 
 .pair ~ p {
-  margin-block-start: 1.5rem;
+  margin-block-start: 1rem;
 }
 
 .pair ~ p + p {
-  margin-block-start: 0.5rem;
+  margin-block-start: 0.25rem;
 }

@@ -11,11 +11,12 @@ import { LAB_BY_ID, SOURCES } from './labs.ts';
 import { applyFilters, countOptions, parseFilters, resolve, topicOptions, unknownFilter } from './filter.ts';
 import { MAX_SHOW, PAGE, renderChangelog, renderContact, renderFeeds, renderLab, renderLabs, renderModel, renderNotFound, renderStats } from './render.ts';
 import type { Entry, EntryType, SourceState, Stage, Weights } from './types.ts';
+import { weeklyReport } from './digest.ts';
 import { send } from './email.ts';
 import { SITE_ORIGIN } from './site.ts';
 import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
-import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isStaleChrome, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, trafficData, underLimit, type Visit, weeklyReport } from './stats.ts';
+import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isOwnVisit, isStaleChrome, ownVisitCookie, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, trafficData, underLimit, type Visit } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -111,7 +112,7 @@ const countryOf = (request: Request): string | null => {
 /** One page view, filter change or announcement opened, from the beacon a
  *  page sends once a person interacts. */
 async function hit(request: Request, body: string, env: Env, url: URL): Promise<void> {
-  if (!env.VISITOR_SALT) return;
+  if (!env.VISITOR_SALT || isOwnVisit(request.headers.get('cookie'))) return;
   const ua = request.headers.get('user-agent');
   const hints = request.headers.get('sec-ch-ua');
   // only this site's pages report; a post from elsewhere is forged
@@ -134,7 +135,7 @@ async function hit(request: Request, body: string, env: Env, url: URL): Promise<
 /** One feed reader, once a day per feed address. A crawler, or a person
  *  opening the feed in a browser tab, is not a subscriber. */
 async function countFeed(request: Request, env: Env, path: string, now: number): Promise<void> {
-  if (!env.VISITOR_SALT) return;
+  if (!env.VISITOR_SALT || isOwnVisit(request.headers.get('cookie'))) return;
   const ua = request.headers.get('user-agent');
   if (isFeedCrawler(ua) || request.headers.get('sec-fetch-dest') === 'document') return;
   const ip = request.headers.get('cf-connecting-ip') ?? '';
@@ -155,7 +156,7 @@ async function statsHost(request: Request, env: Env, url: URL, site: string): Pr
   if (url.pathname !== '/' || !(await verifyAccess(request, env))) return new Response(request.method === 'HEAD' ? null : renderNotFound(site), { status: 404, headers: html });
   const now = Math.floor(Date.now() / 1000);
   const [stats, traffic] = await Promise.all([statsData(env.DB, now), trafficData(env.DB, now)]);
-  return new Response(request.method === 'HEAD' ? null : renderStats(stats, traffic, now, site), { headers: html });
+  return new Response(request.method === 'HEAD' ? null : renderStats(stats, traffic, now, site), { headers: { ...html, 'set-cookie': ownVisitCookie(site) } });
 }
 
 function respond(request: Request, body: string, type: string, maxAge: number, status = 200): Response {

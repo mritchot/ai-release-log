@@ -27,9 +27,10 @@ import { FAMILIES, type Family } from './families.ts';
 import { BAR, FRONTIER, REVIEWED } from './frontier.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN, USER_AGENT } from './site.ts';
-import { browserNote, movedNote, uncheckedNote, type Stats, type Tally, type Traffic } from './stats.ts';
+import type { Stats, Traffic } from './stats.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
+import { LIST_ROWS, statsView, type List, type ListRow, type View } from './view.ts';
 
 /** Rows shown first, and added by each "Show more". */
 export const PAGE = 40;
@@ -580,29 +581,22 @@ ${mail('lab or source', 'Email a suggestion')}</section>
   });
 }
 
-/** Rows a list on the stats page shows before the rest fold. */
-const TALLY_ROWS = 6;
 /** Rows a list holds at most: visitors choose the names of the sites they
  *  come from, so nothing else bounds it. */
 const TALLY_MAX = 100;
 
 /** A ranked list. Each row's rule is drawn over in ink up to its share of
  *  the largest figure. `name` is HTML. */
-function tally<T extends { n: number }>(title: string, rows: readonly T[], name: (row: T) => string): string {
+function tally({ title, rows }: List, name: (row: ListRow) => string): string {
   const top = Math.max(1, ...rows.slice(0, 1).map((r) => r.n));
-  const list = (part: readonly T[]): string =>
+  const list = (part: readonly ListRow[]): string =>
     `<ul class="tally">${part.map((r) => `<li><span>${name(r)}</span><span>${fmt(r.n)}</span><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="${((r.n / top) * 100).toFixed(1)}" height="1"/></svg></li>`).join('')}</ul>`;
-  const rest = rows.slice(TALLY_ROWS, TALLY_MAX);
-  return `<div><h3>${title}</h3>${rows.length === 0 ? '<p class="none-yet">None yet</p>' : list(rows.slice(0, TALLY_ROWS))}${rest.length > 0 ? `<details class="folded"><summary class="caption">${fmt(rest.length)} more</summary>${list(rest)}</details>` : ''}</div>`;
+  const rest = rows.slice(LIST_ROWS, TALLY_MAX);
+  return `<div><h3>${title}</h3>${rows.length === 0 ? '<p class="none-yet">None yet</p>' : list(rows.slice(0, LIST_ROWS))}${rest.length > 0 ? `<details class="folded"><summary class="caption">${fmt(rest.length)} more</summary>${list(rest)}</details>` : ''}</div>`;
 }
 
-/** The fewest days the chart draws, so a new site's few bars stay narrow. */
-const MIN_CHART_DAYS = 14;
-
-/** Visitors per day, from the first day with a visitor. */
-function visitorChart(all: Stats['days']): string {
-  const first = all.findIndex((d) => d.visitors > 0);
-  const shown = all.slice(Math.min(first < 0 ? all.length : first, all.length - MIN_CHART_DAYS));
+/** Visitors per day. */
+function visitorChart(shown: View['days']): string {
   const top = Math.max(1, ...shown.map((d) => d.visitors));
   const day = (iso: string): string => shortDay(Date.parse(`${iso}T00:00:00Z`) / 1000);
   const bars = shown
@@ -619,14 +613,10 @@ function visitorChart(all: Stats['days']): string {
 /** The author's stats page: who reads the site, where they come from, what
  *  they look for and who follows the feeds. Behind Access. */
 export function renderStats(s: Stats, t: Traffic, now: number, site: string): string {
-  const figure = (label: string, value: string, note: string): string => `<div><dt>${label}</dt><dd>${value} <span class="was">${note}</span></dd></div>`;
-  const plain = (r: Tally): string => esc(r.name);
-  const sub = s.subscribers;
-  const notes = [
-    ...(sub.browsers > 0 ? [browserNote(sub.browsers)] : []),
-    ...(sub.unchecked.length > 0 ? [uncheckedNote(sub.unchecked)] : []),
-    ...(sub.moved.length > 0 ? [movedNote(sub.moved)] : []),
-  ];
+  const v = statsView(s, t);
+  const name = (r: ListRow): string => (r.url ? `<a href="${esc(r.url)}" ${ext}${lang(r.name)}>${esc(r.name)}</a> <span class="by">${esc(r.by ?? '')}</span>` : esc(r.name));
+  const lists = ([left, right, ...under]: List[]): string =>
+    `<div class="pair">${[left, right].map((l) => (l ? tally(l, name) : '')).join('')}</div>${under.map((l) => `\n${tally(l, name)}`).join('')}`;
   return shell({
     path: null,
     title: `Stats · ${SITE_NAME}`,
@@ -634,18 +624,11 @@ export function renderStats(s: Stats, t: Traffic, now: number, site: string): st
     noindex: true,
     site,
     main: `<div class="lead"><div><h1>Stats</h1><p class="lede">${esc(longDay(now))}, ${esc(clock(now))}. Lists cover the last 30 days.</p></div></div>
-<div class="body">
+<div class="body stats">
 <section class="group"><h2>Readers</h2>
-<dl class="figures">${figure('Visitors, 7 days', fmt(s.week), `${fmt(s.lastWeek)} the week before`)}${figure('Visitors, 30 days', fmt(s.month), `${fmt(s.allTime)} all time`)}${figure('Opened an announcement', `${s.month > 0 ? Math.round((t.opened / s.month) * 100) : 0}%`, 'of visitors, 30 days')}${figure('Feed subscribers', fmt(sub.total), t.subscribersBefore === null ? 'yesterday' : `${fmt(t.subscribersBefore)} a week before`)}</dl>
-${visitorChart(s.days)}</section>
-<section class="group"><h2>Where they come from</h2>
-<div class="pair">${tally('Sources', t.sources, (r) => (r.name ? esc(r.name) : 'Direct or unknown'))}${tally('Countries', t.countries, (r) => esc(r.name ? countryName(r.name) : 'Unknown'))}</div></section>
-<section class="group"><h2>What they look for</h2>
-<div class="pair">${tally('Labs', t.labs, plain)}${tally('Models', t.models, plain)}</div>
-${tally('Announcements opened', t.announcements, (r) => `<a href="${esc(r.url)}" ${ext}${lang(r.title)}>${esc(r.title)}</a> <span class="by">${esc(r.lab)}</span>`)}</section>
-<section class="group"><h2>Feed subscribers</h2>
-<div class="pair">${tally('Feeds followed', sub.feeds, plain)}${tally('Reader apps', sub.apps, plain)}</div>
-${notes.map((n) => `<p>${esc(n)}</p>`).join('\n')}</section>
+<dl class="figures">${v.figures.map((f) => `<div><dt>${f.label}</dt><dd>${f.value} <span class="was">${f.note}</span></dd></div>`).join('')}</dl>
+${visitorChart(v.days)}</section>
+${v.sections.map((x, i) => `<section class="group"><h2>${x.title}</h2>\n${lists(x.lists)}${i === v.sections.length - 1 ? v.notes.map((n) => `\n<p>${esc(n)}</p>`).join('') : ''}</section>`).join('\n')}
 </div>`,
   });
 }
