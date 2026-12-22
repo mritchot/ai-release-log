@@ -15,6 +15,13 @@ test('identity: tracking parameters, www and a trailing slash do not count', () 
   assert.notEqual(canonical('https://x.test/log#a'), canonical('https://x.test/log#b'));
 });
 
+test('identity: five hundred addresses full of tracking parameters are read in under a second', () => {
+  const query = Array.from({ length: 250 }, (_, i) => `utm_${i}=`).join('&');
+  const began = performance.now();
+  for (let i = 0; i < 500; i += 1) assert.equal(canonical(`https://openai.com/a?${query}&id=${i}&ref=x`), `https://openai.com/a?id=${i}`);
+  assert.ok(performance.now() - began < 1000);
+});
+
 test('accept: other hosts, other schemes, future and old items go', () => {
   const ok = (over) => accept([raw(over)], source, NOW).length;
   assert.equal(ok({}), 1);

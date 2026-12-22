@@ -29,7 +29,10 @@ const MAX_URL = 2000;
  *  give each entry only an anchor. */
 export function canonical(url: string): string {
   const u = new URL(url);
-  for (const k of [...u.searchParams.keys()]) if (/^(utm_|ref$|source$|fbclid|gclid)/i.test(k)) u.searchParams.delete(k);
+  const query = [...u.searchParams];
+  const kept = query.filter(([k]) => !/^(utm_|ref$|source$|fbclid|gclid)/i.test(k));
+  // written once: each delete would read and write the whole address again
+  if (kept.length < query.length) u.search = new URLSearchParams(kept).toString();
   u.protocol = 'https:';
   u.hostname = u.hostname.replace(/^www\./, '');
   return u.href.replace(/\/(?=$|[?#])/, '');
