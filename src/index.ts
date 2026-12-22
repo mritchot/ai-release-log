@@ -245,7 +245,10 @@ async function page(request: Request, env: Env): Promise<Response> {
       const filters = parseFilters(url.searchParams);
       const asked = Number(url.searchParams.get('show'));
       const show = Number.isInteger(asked) ? Math.min(Math.max(asked, PAGE), MAX_SHOW) : PAGE;
-      const html = renderChangelog({ filters, matches: applyFilters(entries, filters, now), counts: countOptions(entries, filters, now), topics: topicOptions(entries, filters), show, checked: lastCheck(states) });
+      // the search words are matched once, and not again for each group of options
+      const found = filters.q ? applyFilters(entries, parseFilters(new URLSearchParams({ scope: 'all', q: filters.q })), now) : entries;
+      const others = { ...filters, q: '' };
+      const html = renderChangelog({ filters, matches: applyFilters(found, others, now), counts: countOptions(found, others, now), topics: topicOptions(entries, filters), show, checked: lastCheck(states) });
       return respond(request, html, 'text/html', 60);
     }
     case '/feed.xml':
