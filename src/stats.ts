@@ -545,11 +545,16 @@ export interface Stats {
   subscribers: Subscribers;
 }
 
+/** The half of a visitor code that names one visitor. Visits stored before a
+ *  code also held the address have only this half, so a visitor seen on both
+ *  sides of that change counts once. */
+const WHO = 'substr(visitor, -16)';
+
 /** Visitors per UTC day from ?1 on. A visitor counts once a day; a
  *  visitor-day with three page views inside three seconds is a crawler's and
  *  is left out. */
 const VISITORS =
-  "WITH v AS (SELECT day, visitor, ts FROM views WHERE kind = 'page' AND ts >= ?1), " +
+  `WITH v AS (SELECT day, ${WHO} AS visitor, ts FROM views WHERE kind = 'page' AND ts >= ?1), ` +
   `b AS (SELECT DISTINCT day || '|' || visitor AS k FROM (SELECT day, visitor, ts - LAG(ts, 2) OVER (PARTITION BY day, visitor ORDER BY ts) AS gap FROM v) WHERE gap <= ${BURST_SEC}) ` +
   "SELECT day, count(DISTINCT visitor) AS n FROM v WHERE day || '|' || visitor NOT IN (SELECT k FROM b) GROUP BY day";
 
@@ -561,7 +566,7 @@ const SERVICE_COUNTS =
   "FROM views WHERE kind = 'feed' AND ts >= ?1 AND ts < ?2 AND subscribers IS NOT NULL GROUP BY browser, path, subscribers";
 
 /** Readers without a count on each feed from ?1 to ?2, each once. */
-const READERS = "SELECT browser, path, count(DISTINCT visitor) AS n FROM views WHERE kind = 'feed' AND ts >= ?1 AND ts < ?2 AND subscribers IS NULL GROUP BY browser, path";
+const READERS = `SELECT browser, path, count(DISTINCT ${WHO}) AS n FROM views WHERE kind = 'feed' AND ts >= ?1 AND ts < ?2 AND subscribers IS NULL GROUP BY browser, path`;
 
 /** Hours of the day in which a service whose addresses are not checked must
  *  report some count on a feed before its counts there are believed. */
@@ -720,7 +725,7 @@ const TOP_OPENED = 10;
 export async function trafficData(db: D1Database, now: number): Promise<Traffic> {
   const [start, end] = [since(now, 8), since(now, 7)];
   const [trail, services, readers] = (await db.batch<Row>([
-    db.prepare(`SELECT day, visitor, ts, kind, path, referrer, country FROM views WHERE kind IN ('page', 'filter', 'open') AND ts >= ?1 ORDER BY ts DESC LIMIT ${TRAIL_LIMIT}`).bind(since(now, 29)),
+    db.prepare(`SELECT day, ${WHO} AS visitor, ts, kind, path, referrer, country FROM views WHERE kind IN ('page', 'filter', 'open') AND ts >= ?1 ORDER BY ts DESC LIMIT ${TRAIL_LIMIT}`).bind(since(now, 29)),
     db.prepare(SERVICE_COUNTS).bind(start, end),
     db.prepare(READERS).bind(start, end),
   ])).map((r) => r.results);

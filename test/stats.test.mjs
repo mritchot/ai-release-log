@@ -98,6 +98,19 @@ test('a visitor counts once a day for each page, and the report adds them up', a
   assert.match(plan, /SEARCH views USING COVERING INDEX views_dedup \(visitor=\? AND kind=\? AND path=\? AND ts>\?\)/);
 });
 
+test('a visitor stored before a code held the address counts once with the visits after it', async () => {
+  const env = database();
+  const visit = (kind, path, ts) => record(env.DB, 'salt', { ts, kind, path, referrer: null, browser: 'NetNewsWire', country: null }, '203.0.113.7', 'UA');
+  const yesterday = NOW - DAY;
+  for (const [kind, path] of [['page', '/'], ['feed', '/feed.xml']]) await visit(kind, path, yesterday);
+  env.rows('UPDATE views SET visitor = substr(visitor, 17)');
+  for (const [kind, path] of [['page', '/'], ['feed', '/feed.xml'], ['open', 'openai-1a2b3c']]) await visit(kind, path, yesterday + 3600);
+  assert.deepEqual(env.rows('SELECT length(visitor) AS n FROM views ORDER BY id').map((r) => r.n), [16, 16, 32, 32, 32]);
+  const s = await statsData(env.DB, NOW);
+  assert.deepEqual([s.days.at(-2).visitors, s.subscribers.total], [1, 1]);
+  assert.equal((await trafficData(env.DB, NOW)).opened, 1);
+});
+
 test('one address, or one IPv6 /64, adds ten visitors a day at most, whatever user agents it sends', async () => {
   const env = database();
   const statements = [];
