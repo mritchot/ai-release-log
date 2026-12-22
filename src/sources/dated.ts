@@ -3,7 +3,7 @@
 import { absolute, item, matches, MAX_ITEMS, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
 import { cut, decodeEntities, parseDate, plain, plainMarkdown } from '../util.ts';
-import { mintlifyUpdates, slug, textAt, titled } from './shared.ts';
+import { keyOf, mintlifyUpdates, slug, textAt, titled } from './shared.ts';
 
 // --- feeds ---
 
@@ -167,7 +167,7 @@ const datedFeed =
             {
               // the link of a month or of a shared page points at the words
               url: parseDate(e.label) && !link.includes('/changelog#') ? link : textAt(link.split('#')[0] ?? '', p.title),
-              key: slug(`${e.label} ${p.title}`),
+              key: keyOf(`${e.label} ${p.title}`),
               title: name(p.title),
               date: day,
               summary: p.summary,
@@ -207,7 +207,7 @@ function claudeNotes(body: string, source: Pick<Source, 'url'>): RawItem[] {
         if (launch) title = [launch[1], second].filter(Boolean).join(' and ');
         else if (model && /^We[’']ve retired the Claude/.test(text)) title = `${model} is now retired`;
         else if (model && /^We(?:[’']ve)? announced the deprecation of the Claude/.test(text)) title = `${model} is now deprecated`;
-        return item({ url: e.link, key: slug(`${day} ${t.title}`), title, date: day, summary: title === t.title ? t.summary : text }, source.url);
+        return item({ url: e.link, key: keyOf(`${day} ${t.title}`), title, date: day, summary: title === t.title ? t.summary : text }, source.url);
       });
     }),
   );
@@ -261,7 +261,7 @@ const datedMarkdown =
       if (own) now.url = own[1] ?? now.url;
       else if (now.text.length < 400 && !s.startsWith('#') && !LINK_LINE.test(s)) now.text += ` ${plainMarkdown(s)}`;
     }
-    return present(out.map((o) => item({ url: o.url, key: slug(`${o.day} ${o.title}`), title: o.title, date: o.day, summary: o.text }, page)));
+    return present(out.map((o) => item({ url: o.url, key: keyOf(`${o.day} ${o.title}`), title: o.title, date: o.day, summary: o.text }, page)));
   };
 
 /** Z.ai writes "GLM-5.3 新一代旗舰模型上线". A colon after the name lets the entry
@@ -285,7 +285,7 @@ function pixverseTable(body: string, source: Pick<Source, 'url' | 'page'>): RawI
   return present(
     matches(body, /^\| *(\d{4}-\d\d-\d\d) *\|([^|\n]+)\|/gm).map((m) => {
       const t = titled(plainMarkdown((m[2] ?? '').trim()));
-      return item({ url: textAt(page, t.title), key: slug(`${m[1]} ${t.title}`), title: t.title, date: m[1] ?? '', summary: t.summary }, page);
+      return item({ url: textAt(page, t.title), key: keyOf(`${m[1]} ${t.title}`), title: t.title, date: m[1] ?? '', summary: t.summary }, page);
     }),
   );
 }

@@ -3,7 +3,7 @@
 import { flight, item, MAX_ITEMS, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
 import { isoDay, plain, plainMarkdown } from '../util.ts';
-import { arr, rec, slug, str, textAt } from './shared.ts';
+import { arr, keyOf, rec, str, textAt } from './shared.ts';
 
 type Page = Pick<Source, 'url'>;
 type Fields = Parameters<typeof item>[0];
@@ -171,7 +171,7 @@ function mimoUpdates(body: string, source: Page): RawItem[] {
       const own = plainMarkdown(head.slice(head.indexOf(date) + date.length).replace(/[()（）]/g, ''));
       const title = own || plainMarkdown(rest.shift() ?? '');
       const summary = plainMarkdown((rest.find((l) => l.startsWith('-')) ?? rest[0] ?? '').replace(/^-\s+/, '').replace(/：/g, ': '));
-      return item({ url: textAt(page, own ? `${date} ${title}` : title), key: slug(`${date} ${title}`), title, date, summary }, page);
+      return item({ url: textAt(page, own ? `${date} ${title}` : title), key: keyOf(`${date} ${title}`), title, date, summary }, page);
     }),
   );
 }
@@ -256,7 +256,7 @@ function ssiUpdates(body: string, source: Page): RawItem[] {
       if (!m) return null;
       const said = m[2] ?? '';
       // the updates are written as "we"
-      return item({ url: textAt(source.url, words), key: slug(words), title: said.replace(/^We have /, 'SSI has ').replace(/^We are /, 'SSI is ').replace(/^We /, 'SSI ').replace(/\.$/, ''), date: m[1] ?? '', summary: said }, source.url);
+      return item({ url: textAt(source.url, words), key: keyOf(words), title: said.replace(/^We have /, 'SSI has ').replace(/^We are /, 'SSI is ').replace(/^We /, 'SSI ').replace(/\.$/, ''), date: m[1] ?? '', summary: said }, source.url);
     }),
   );
 }
@@ -270,7 +270,7 @@ function amiUpdates(body: string, source: Page): RawItem[] {
       const m = /^([A-Z][a-z]+ \d{1,2}, \d{4}) [-–—] (?:Updates?: )?(.+)$/.exec(head);
       if (!m) return null;
       const title = m[2] ?? '';
-      return item({ url: textAt(source.url, head), key: slug(head), title: /\bAMI\b/.test(title) ? title : `AMI Labs: ${title}`, date: m[1] ?? '', summary: part(card, [/<p\b[^<>]*>/, '</p>']) }, source.url);
+      return item({ url: textAt(source.url, head), key: keyOf(head), title: /\bAMI\b/.test(title) ? title : `AMI Labs: ${title}`, date: m[1] ?? '', summary: part(card, [/<p\b[^<>]*>/, '</p>']) }, source.url);
     }),
   );
 }

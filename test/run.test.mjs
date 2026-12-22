@@ -73,6 +73,21 @@ test('the rest of a release stays out when its first uploads leave the list, how
   ]);
 });
 
+test('two changelog lines of one day that start alike are both kept, and a row under an older key stays', async () => {
+  const env = database();
+  const LOG = SOURCES.find((s) => s.id === 'google-api').url;
+  const line = (name) => `* Released gemini-3.5-flash-preview-native-audio-${name}, a model for live audio.\n`;
+  const read = async (hours, ...names) => {
+    serve({ [LOG]: `## December 16, 2026\n\n${names.map(line).join('')}` });
+    await collectAll(env, NOW + hours * 3600, Infinity);
+    return env.rows('SELECT id, title FROM entries ORDER BY first_seen, title').map((r) => `${r.id === 'google-old' ? 'old ' : ''}${/audio-(\w+)/.exec(r.title)[1]}`);
+  };
+  assert.deepEqual(await read(0, 'dialog'), ['dialog']);
+  env.rows("UPDATE entries SET id = 'google-old'");
+  assert.deepEqual(await read(1, 'thinking', 'dialog'), ['old dialog', 'thinking']);
+  assert.deepEqual(await read(2, 'dialog', 'thinking'), ['old dialog', 'thinking']);
+});
+
 /** A feed whose entries have a day or a month as the title. */
 const dated = (entries) => `<rss>${entries.map(([label, day, title]) => `<item><title>${label}</title><link>https://docs.poolside.ai/release-notes/models#a</link><pubDate>${day} Dec 2026 10:00:00 GMT</pubDate><description><![CDATA[<h2>${title}</h2><p>Text.</p>]]></description></item>`).join('')}</rss>`;
 

@@ -2,7 +2,7 @@
  *  earlier in the list win when two publish the same address. Patch releases
  *  of coding tools are left out: they would outnumber everything else. */
 import { flight, item, matches, MAX_ITEMS, objects, parseFeed, parsePattern, present } from './parse.ts';
-import { arr, firstSentence, hub, mintlifyUpdates, rec, slug, str, textAt, titled } from './sources/shared.ts';
+import { arr, firstSentence, hub, keyOf, mintlifyUpdates, rec, str, textAt, titled } from './sources/shared.ts';
 import { DATED } from './sources/dated.ts';
 import { FEEDS } from './sources/feeds.ts';
 import { HUBS } from './sources/hubs.ts';
@@ -92,7 +92,7 @@ export function googleChangelog(body: string, source: Pick<Source, 'url'>): RawI
       const rest = text.slice(bold.length).replace(/^[:.\s]+/, '');
       // a heading that does not say what is deprecated gives way to the text
       const t = !bold || bold.length >= 140 ? titled(text) : /^deprecat(?:ion announcement|ed parameters)$/i.test(bold) ? titled(rest) : { title: bold, summary: rest };
-      out.push(item({ url: head[2] ? `${page}#${head[2]}` : textAt(page, head[1] ?? ''), key: slug(`${head[1]} ${t.title}`), title: t.title, date: head[1] ?? '', summary: t.summary }, page));
+      out.push(item({ url: head[2] ? `${page}#${head[2]}` : textAt(page, head[1] ?? ''), key: keyOf(`${head[1]} ${t.title}`), title: t.title, date: head[1] ?? '', summary: t.summary }, page));
     }
   }
   return present(out);
@@ -109,7 +109,7 @@ export function deepseekUpdates(body: string): RawItem[] {
       const [head = '', ...rest] = b.split('\n');
       const title = plainMarkdown(head);
       const first = rest.join('\n').trim().split(/\n\s*\n/)[0] ?? '';
-      out.push(item({ url: `${page}#date-${date}`, key: slug(`${date} ${title}`), title: /deepseek/i.test(title) ? title : `DeepSeek: ${title}`, date, summary: plainMarkdown(first) }, page));
+      out.push(item({ url: `${page}#date-${date}`, key: keyOf(`${date} ${title}`), title: /deepseek/i.test(title) ? title : `DeepSeek: ${title}`, date, summary: plainMarkdown(first) }, page));
     }
   }
   return present(out);
@@ -128,7 +128,7 @@ function releaseTable(body: string, source: Pick<Source, 'url'>): RawItem[] {
       if (out.length === MAX_ITEMS) return present(out);
       const end = release.indexOf('</div>');
       const title = plainMarkdown(release.slice(0, Math.max(end, 0)).replace(/<br ?\/>/g, ', '));
-      out.push(item({ url: `${page}#${day[1]}`, key: slug(`${day[1]} ${title}`), title, date: day[2] ?? '', summary: plainMarkdown(release.slice(end).split(/<\/td>|<div(?: className="mt-4")?>/)[0] ?? '') }, page));
+      out.push(item({ url: `${page}#${day[1]}`, key: keyOf(`${day[1]} ${title}`), title, date: day[2] ?? '', summary: plainMarkdown(release.slice(end).split(/<\/td>|<div(?: className="mt-4")?>/)[0] ?? '') }, page));
     }
   }
   return present(out);
@@ -154,7 +154,7 @@ export function datedBlocks(body: string, source: Pick<Source, 'url'>): RawItem[
   return present(
     matches(body, /^\*\*(\d{4}-\d\d-\d\d)\*\*\n\n(.+?)\n\n([\s\S]*?)(?=^\*\*\d{4}-|(?![\s\S]))/gm).map((m) => {
       const title = plainMarkdown(m[2] ?? '');
-      return item({ url: textAt(page, title), key: slug(`${m[1]} ${title}`), title, date: m[1] ?? '', summary: plainMarkdown(m[3] ?? '') }, page);
+      return item({ url: textAt(page, title), key: keyOf(`${m[1]} ${title}`), title, date: m[1] ?? '', summary: plainMarkdown(m[3] ?? '') }, page);
     }),
   );
 }
@@ -303,7 +303,7 @@ function geminiApp(body: string, source: Pick<Source, 'url'>): RawItem[] {
     for (const f of card.split(/<h3 class="_featureTitle[^"]*">/).slice(1)) {
       if (out.length === MAX_ITEMS) return present(out);
       const title = plain(f.split('</h3>')[0] ?? '');
-      out.push(item({ url: textAt(source.url, title), key: slug(`${date} ${title}`), title, date, summary: enclosed(f, /<b>What:<\/b>/, /<\/p>/)[0]?.[1] ?? '' }, source.url));
+      out.push(item({ url: textAt(source.url, title), key: keyOf(`${date} ${title}`), title, date, summary: enclosed(f, /<b>What:<\/b>/, /<\/p>/)[0]?.[1] ?? '' }, source.url));
     }
   }
   return present(out);

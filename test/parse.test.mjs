@@ -155,3 +155,9 @@ ${row('march-31-2026', '2026-03-31', '<div>[QwenCloud launched](/changelog/platf
   // the key decides the id: a new one would list every stored model again
   assert.deepEqual([items[1].key, items[1].url, items[1].summary], ['december-8-2026-qwen-audio-3-1-understanding', 'https://x.test/models#december-8-2026', 'Now available with the International deployment scope. An audio-language model.']);
 });
+
+test('two long model names of one day that start alike are two models', () => {
+  const release = (end) => `<div className="font-semibold">qwen-audio-3.0-asr-flash-streaming-large-model-${end}</div>`;
+  const items = firstListing(`<Tab title="All"><tr><td id="december-8-2026">2026-12-08</td><td>${release('a')}${release('b')}</td>`, { url: 'https://x.test/models.md' });
+  assert.equal(new Set(items.map((i) => i.key)).size, 2);
+});

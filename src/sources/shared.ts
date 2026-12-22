@@ -1,7 +1,7 @@
 /** What several source files use. */
 import { item, MAX_ITEMS, parseHub, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
-import { clip, plainMarkdown } from '../util.ts';
+import { clip, hash, plainMarkdown } from '../util.ts';
 
 export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 export const rec = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {});
@@ -27,7 +27,16 @@ export const textAt = (page: string, text: string): string => {
   return `${page}#:~:text=${encodeURIComponent(words).replace(/-/g, '%2D')}`;
 };
 
-export const slug = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60);
+const dashed = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+export const slug = (s: string): string => dashed(s).slice(0, 60);
+
+/** The key of an entry that has no address of its own, from its date and
+ *  title. A long one is cut, and a hash of the whole tells it from others that
+ *  start alike. */
+export const keyOf = (s: string): string => {
+  const full = dashed(s);
+  return full.length > 60 ? `${full.slice(0, 60)}-${hash(full)}` : full;
+};
 
 /** Mintlify "<Update label="December 15, 2026">" blocks with headings. */
 export function mintlifyUpdates(body: string, source: Pick<Source, 'url'>): RawItem[] {
@@ -42,7 +51,7 @@ export function mintlifyUpdates(body: string, source: Pick<Source, 'url'>): RawI
     for (const m of inner.matchAll(/^#{2,3} (.+)\n([\s\S]*?)(?=^#{2,3} |(?![\s\S]))/gm)) {
       if (out.length === MAX_ITEMS) return present(out);
       const title = plainMarkdown(m[1] ?? '');
-      out.push(item({ url: `${page}#${slug(u[1] ?? '')}`, key: slug(`${u[1]} ${title}`), title, date: u[1] ?? '', summary: plainMarkdown(m[2] ?? '') }, page));
+      out.push(item({ url: `${page}#${slug(u[1] ?? '')}`, key: keyOf(`${u[1]} ${title}`), title, date: u[1] ?? '', summary: plainMarkdown(m[2] ?? '') }, page));
     }
   }
   return present(out);
