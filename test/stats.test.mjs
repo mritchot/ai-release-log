@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, trafficData, underLimit, visitorCode } from '../src/stats.ts';
 import { weeklyReport } from '../src/digest.ts';
+import { LABS } from '../src/labs.ts';
 import { countryName } from '../src/util.ts';
 import { database } from './db.mjs';
 
@@ -16,6 +17,10 @@ test('a page or feed keeps its filters in one order, and never the search words'
   assert.equal(pagePath('https://elsewhere.test/'), null);
   assert.equal(feedPath(new URL('https://aireleaselog.com/atom.xml?q=my+secret&weights=open&lab=openai')), '/atom.xml?lab=openai&weights=open');
   assert.equal(feedPath(new URL('https://aireleaselog.com/feed.xml?q=my+secret')), '/feed.xml');
+  // an address that names every lab is cut, as a page's is
+  const labs = `?${LABS.map((l) => `lab=${l.id}`).join('&')}`;
+  assert.equal(feedPath(new URL(`https://aireleaselog.com/feed.xml${labs}`)).length, 300);
+  assert.equal(pagePath(`/${labs}`).length, 300);
   assert.equal(parseHit(new URLSearchParams({ p: '/nope/', r: '' }).toString()), null);
   assert.deepEqual(parseHit(new URLSearchParams({ p: '/', r: 'https://news.ycombinator.com/' }).toString()), { kind: 'page', path: '/', referrer: 'https://news.ycombinator.com/' });
   // a lab's and a model family's own page count when the site has them
