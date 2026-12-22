@@ -25,6 +25,18 @@ test('every followed lab, model family and product resolves through its route', 
   for (const path of ['/models/a.y/', '/models/A.X/', '/models/a%2Ex/', '/models/a.x/x/', '/labs/openai.x/']) assert.equal((await get(path)).status, 404, path);
 });
 
+test('a lab or model address without its final slash moves to the one with it', async () => {
+  for (const path of [...new Set(SOURCES.map((s) => `/labs/${s.lab}`)), ...FAMILIES.map((f) => `/models/${f.id}`)]) {
+    const answer = await get(path);
+    assert.equal(answer.status, 301, path);
+    assert.equal(answer.headers.get('location'), `https://aireleaselog.com${path}/`);
+  }
+  // an id that is not in the map is not found, without a read of the database
+  const { Site: Fresh } = await import('../src/index.ts?ids');
+  const alone = new Fresh({}, { DB: { prepare: () => assert.fail('read') }, SITE_URL: 'https://aireleaselog.com' });
+  for (const path of ['/labs/nope', '/labs/nope/', '/models/nope', '/models/nope/', '/labs/claude-opus', '/models/openai', '/labs/openai/x']) assert.equal((await alone.fetch(new Request(`https://aireleaselog.com${path}`))).status, 404, path);
+});
+
 test('the daily run prunes first, and a failed mail skips nothing after it', async (t) => {
   // a Thursday at 01:00 UTC: the alert, then the weekly report
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
@@ -102,7 +114,8 @@ test('static files get the security headers the Worker sends, and so do its redi
   for (const name of security) assert.equal(files.get(name), sent.get(name), name);
   const www = await worker.fetch(new Request('https://www.aireleaselog.com/labs/?lab=openai'), { SITE_URL: 'https://aireleaselog.com' }, {});
   const slash = await get('/labs');
-  for (const [res, location] of [[www, 'https://aireleaselog.com/labs/?lab=openai'], [slash, 'https://aireleaselog.com/labs/']]) {
+  const lab = await get('/labs/openai');
+  for (const [res, location] of [[www, 'https://aireleaselog.com/labs/?lab=openai'], [slash, 'https://aireleaselog.com/labs/'], [lab, 'https://aireleaselog.com/labs/openai/']]) {
     assert.equal(res.status, 301);
     assert.equal(res.headers.get('location'), location);
     for (const name of security) assert.equal(res.headers.get(name), sent.get(name), `${location} ${name}`);

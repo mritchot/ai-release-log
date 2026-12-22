@@ -220,15 +220,14 @@ async function page(request: Request, env: Env): Promise<Response> {
   const now = Math.floor(Date.now() / 1000);
 
   // one path segment, answered only when it is an id in the lab or family map
-  const topic = /^\/(labs|models)\/([^/]{1,60})\/$/.exec(url.pathname);
+  const topic = /^\/(labs|models)\/([^/]{1,60})(\/?)$/.exec(url.pathname);
   if (topic) {
-    const { entries } = await load(env);
-    const [, kind, id = ''] = topic;
-    const lab = LAB_BY_ID.get(id);
-    if (kind === 'labs' && lab && SOURCES.some((s) => s.lab === id)) return respond(request, renderLab(lab, entries), 'text/html', 60);
-    const family = FAMILY_BY_ID.get(id);
-    if (kind === 'models' && family) return respond(request, renderModel(family, entries), 'text/html', 60);
-    return respond(request, renderNotFound(), 'text/html', 60, 404);
+    const [, kind, id = '', slash] = topic;
+    const lab = kind === 'labs' && SOURCES.some((s) => s.lab === id) ? LAB_BY_ID.get(id) : undefined;
+    const family = kind === 'models' ? FAMILY_BY_ID.get(id) : undefined;
+    if ((lab || family) && !slash) return new Response(null, { status: 301, headers: { ...SECURITY, location: `${url.origin}${url.pathname}/` } });
+    if (lab) return respond(request, renderLab(lab, (await load(env)).entries), 'text/html', 60);
+    if (family) return respond(request, renderModel(family, (await load(env)).entries), 'text/html', 60);
   }
 
   switch (url.pathname) {
