@@ -35,6 +35,12 @@ const DAY = 86400;
 const KEEP_DAYS = 400;
 const PAGES = new Set(['/', '/labs/', '/feeds/', '/contact/']);
 
+/** Characters of a user agent that are read. Browsers and feed readers send
+ *  far fewer, and the patterns below run on all of what is left. */
+const MAX_UA = 512;
+
+export const userAgentOf = (request: Request): string | null => request.headers.get('user-agent')?.slice(0, MAX_UA) ?? null;
+
 // The bot checks below are ritchot.me's (its collector's lib.ts), so both
 // sites count visitors the same way.
 const BOT =
@@ -61,7 +67,7 @@ export const chromeMajorOn = (date: Date): number => 133 + Math.floor((date.valu
  *  itself; scrapers pin old strings. Edge, Opera and Chromium browsers that
  *  trail Chrome are left out. */
 export function isStaleChrome(ua: string, now: Date): boolean {
-  const m = /Chrome\/(\d+)[\d.]* (?:Mobile )?Safari\/537\.36$/.exec(ua);
+  const m = /Chrome\/(\d{1,4})(?:\.\d{1,6}){0,4} (?:Mobile )?Safari\/537\.36$/.exec(ua);
   if (!m || /SamsungBrowser|UCBrowser|QQBrowser|MiuiBrowser|HuaweiBrowser|YaBrowser|; wv\)/.test(ua)) return false;
   return Number(m[1]) < chromeMajorOn(now) - 10;
 }
@@ -225,7 +231,8 @@ export function subscribersOf(ua: string | null, ip = ''): number | null {
   if (!SERVICES.has(reader)) return null;
   const addresses = SERVICES.get(reader);
   if (addresses && !within(ip, addresses)) return null;
-  const m = /(\d[\d,]*)\s+(?:subscribers?|readers?)\b/i.exec(ua ?? '');
+  // a longer run of digits is no count, and its end is not read as one
+  const m = /(?<![\d,])(\d[\d,]{0,12})\s+(?:subscribers?|readers?)\b/i.exec(ua ?? '');
   if (!m) return null;
   const n = Number((m[1] ?? '').replace(/,/g, ''));
   return Number.isSafeInteger(n) && n >= 0 && n < 10_000_000 ? n : null;
@@ -259,7 +266,7 @@ function nameIn(text: string): string | null {
  *  the string links to. A user agent that names no reader is PLAIN_BROWSER
  *  or UNNAMED. */
 export function readerOf(ua: string | null): string {
-  const text = (ua ?? '').slice(0, 512).replace(/%20/g, ' ');
+  const text = (ua ?? '').slice(0, MAX_UA).replace(/%20/g, ' ');
   let name: string | null;
   if (/^(?:Mozilla|Opera)\//.test(text)) {
     const compatible = nameIn(/\(compatible;([^()]*)/i.exec(text)?.[1] ?? '');

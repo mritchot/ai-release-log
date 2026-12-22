@@ -126,6 +126,16 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(subscribersOf('Mozilla/5.0 (compatible; Fake/1.0; 500 subscribers)'), null);
 });
 
+test('a long run of digits in a user agent is no version and no count, and is passed over at once', () => {
+  const digits = '1'.repeat(50_000);
+  const start = performance.now();
+  assert.equal(isStaleChrome(`Mozilla/5.0 Chrome/${digits}`, new Date(NOW * 1000)), false);
+  assert.equal(subscribersOf(`Feedly/1.0 ${digits}`), null);
+  assert.ok(performance.now() - start < 1000);
+  // the end of the run is not read as a count
+  assert.equal(subscribersOf(`Feedly/1.0 (${digits}12 subscribers)`), null);
+});
+
 test('the rate limit counts an IPv4 address or an IPv6 /64, and lets everyone through without a binding', async () => {
   assert.equal(clientKey('203.0.113.7'), '203.0.113.7');
   assert.equal(clientKey('2001:0DB8:0001:0002:0003:0004:0005:0006'), '2001:db8:1:2::/64');

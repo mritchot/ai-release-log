@@ -16,7 +16,7 @@ import { send } from './email.ts';
 import { SITE_ORIGIN } from './site.ts';
 import { sitemap } from './sitemap.ts';
 import { verifyAccess } from './access.ts';
-import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isOwnVisit, isStaleChrome, ownVisitCookie, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, trafficData, underLimit, type Visit } from './stats.ts';
+import { browserOf, feedPath, isBot, isFeedCrawler, isHosting, isOwnVisit, isStaleChrome, ownVisitCookie, parseHit, prune, readerOf, readHit, record, referrerHost, sourceAlert, statsData, subscribersOf, trafficData, underLimit, userAgentOf, type Visit } from './stats.ts';
 import { hash } from './util.ts';
 
 const SECURITY: Record<string, string> = {
@@ -113,7 +113,7 @@ const countryOf = (request: Request): string | null => {
  *  page sends once a person interacts. */
 async function hit(request: Request, body: string, env: Env, url: URL): Promise<void> {
   if (!env.VISITOR_SALT || isOwnVisit(request.headers.get('cookie'))) return;
-  const ua = request.headers.get('user-agent');
+  const ua = userAgentOf(request);
   const hints = request.headers.get('sec-ch-ua');
   // only this site's pages report; a post from elsewhere is forged
   const site = request.headers.get('sec-fetch-site');
@@ -136,7 +136,7 @@ async function hit(request: Request, body: string, env: Env, url: URL): Promise<
  *  opening the feed in a browser tab, is not a subscriber. */
 async function countFeed(request: Request, env: Env, path: string, now: number): Promise<void> {
   if (!env.VISITOR_SALT || isOwnVisit(request.headers.get('cookie'))) return;
-  const ua = request.headers.get('user-agent');
+  const ua = userAgentOf(request);
   if (isFeedCrawler(ua) || request.headers.get('sec-fetch-dest') === 'document') return;
   const ip = request.headers.get('cf-connecting-ip') ?? '';
   const visit: Visit = { ts: now, kind: 'feed', path, referrer: null, browser: readerOf(ua), country: countryOf(request), subscribers: subscribersOf(ua, ip) };

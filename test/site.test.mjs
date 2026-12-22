@@ -122,6 +122,18 @@ test('over the rate limit a beacon still answers 204 and a feed is still served 
   assert.equal(await over.text(), await under.text());
 });
 
+test('a beacon and a feed request are read to 512 characters of their user agent', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
+  const long = BROWSER.padEnd(512, 'x');
+  for (const ua of [long, `${long}1`, `${long}2`]) {
+    await call(beacon('p=%2F&r=', { 'user-agent': ua }), env);
+    await call(service(ua, '203.0.113.7'), env);
+  }
+  assert.deepEqual(db.rows('SELECT kind, count(*) AS n FROM views GROUP BY kind ORDER BY kind').map((r) => [r.kind, r.n]), [['feed', 1], ['page', 1]]);
+});
+
 test('a beacon body over 4,096 bytes answers 413 and is not counted, by its length or as it streams', async () => {
   const db = database();
   const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
