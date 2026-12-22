@@ -130,6 +130,15 @@ test('text: hyphens, marks inside a word, comments', () => {
   assert.ok(escXml('a\ud83d').isWellFormed());
 });
 
+test('clipping stops at the end of a sentence, not inside a number or a quote', () => {
+  const first = 'A sentence that is long enough to stand alone.';
+  for (let max = first.length; max < 75; max += 1) assert.equal(clip(`${first} GPT version 3.5 is out now, and more follows.`, max), first, `${max}`);
+  assert.equal(clip(`${first} It ends here. More.`, 61), `${first} It ends here.`);
+  assert.equal(clip('これは一つの文です。'.repeat(40)), 'これは一つの文です。'.repeat(24));
+  assert.equal(clip('「はい。」と言った。つぎの文が続く。', 10), '「はい。」と言った。');
+  assert.equal(clip('「はい。」と言った。つぎの文が続く。', 9), '「はい。」と言った…');
+});
+
 test('a page states its own date', () => {
   assert.equal(parsePublished('<script>{"datePublished": "2026-12-02T17:00:00+00:00"}</script>')?.published, Date.UTC(2026, 11, 2, 17) / 1000);
   assert.equal(parsePublished('<p>none</p>'), null);

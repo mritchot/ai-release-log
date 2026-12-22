@@ -114,11 +114,12 @@ export function plainMarkdown(md: string): string {
 }
 
 /** At most `max` characters, cut at a sentence end when one falls late
- *  enough, otherwise at a word. */
+ *  enough, otherwise at a word and with "…" added. */
 export function clip(text: string, max = 240): string {
   if (text.length <= max) return text;
   const head = cut(text, max + 1);
-  const ends = [...head.matchAll(/[.!?。](?=\s|$)/g)].map((m) => (m.index ?? 0) + 1);
+  // Chinese and Japanese have no space after a sentence; a quote can end there
+  const ends = [...head.matchAll(/[.!?](?=\s)|[。！？](?=[^\p{Pe}\p{Pf}"'])/gu)].map((m) => (m.index ?? 0) + 1);
   const end = ends.at(-1) ?? 0;
   if (end >= max * 0.4) return head.slice(0, end);
   const space = head.lastIndexOf(' ');
