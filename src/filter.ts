@@ -210,11 +210,10 @@ function matches(e: Entry, f: Filters, now: number, terms: RegExp[], skip?: Face
   return true;
 }
 
-/** Each word of a search, found at the start of a word or a number: "ring"
- *  is not in "string", and "6" is not in "5.6". */
+/** Each different word of a search, found at the start of a word or a number:
+ *  "ring" is not in "string", and "6" is not in "5.6". */
 const termsOf = (q: string): RegExp[] =>
-  loose(q)
-    .split(/[\s,;:!?"“”()]+/)
+  [...new Set(loose(q).split(/[\s,;:!?"“”()]+/))]
     .filter(Boolean)
     .map((t) => new RegExp((CJK.test(t) ? '' : '(?<![\\p{L}\\p{N}]|\\p{N}\\.)') + t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'u'));
 

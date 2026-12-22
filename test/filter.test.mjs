@@ -380,3 +380,14 @@ test('a search word is found at the start of a word or a number', () => {
   assert.deepEqual(found('ring'), ['Ring 3']);
   assert.deepEqual(found('c++ ('), []);
 });
+
+test('a search word given forty times is looked for once', () => {
+  // every text is read to its end, where the word is
+  const list = Array.from({ length: 2000 }, () => entry({ summary: `${'ba '.repeat(800)}a`, published: NOW }));
+  const f = filters(`q=${Array(40).fill('a').join('+')}`);
+  const began = performance.now();
+  assert.equal(applyFilters(list, f, NOW).length, 2000);
+  assert.equal(countOptions(list, f, NOW).lab.get('openai'), 2000);
+  assert.ok(performance.now() - began < 1000);
+  assert.match(toQuery(f), /^\?q=a(?:\+a){39}$/);
+});
