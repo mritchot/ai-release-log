@@ -319,7 +319,6 @@ const HUB = / weights on Hugging Face$/;
 const NO_UPLOADS = new Set(SOURCES.filter((s) => !s.openWeights).map((s) => s.id));
 const isUpload = (e: Entry): boolean => HUB.test(e.title) && !NO_UPLOADS.has(e.source);
 
-/** Words that turn a model's name into another model's name. */
 /** Names a lab uploads under while it announces another. */
 const ALIAS: readonly (readonly [RegExp, string])[] = [[/^NemoChonk\b/i, 'Mistral 5']];
 const aliased = (label: string): string => ALIAS.reduce((l, [re, to]) => l.replace(re, to), label);
@@ -331,6 +330,7 @@ const both = (text: string): string[] => {
 /** A name without the stage its upload carries: "X Preview" is X. */
 const unstaged = (name: string): string => name.replace(/ (?:preview|beta|experimental)$/, '');
 
+/** Words that turn a model's name into another model's name. */
 const SIBLING = /^(?:flash|max|plus|turbo|pro|lite|mini|nano|ultra|omni|realtime|live|tts|asr|coder|code|vl|image|video|audio|embedding|livetranslate|character|highspeed|preview|next|math|ocr|vision|small|large|open|\d+)$/;
 
 /** Finds which of the names a text gives, anywhere, and not as the start of a
