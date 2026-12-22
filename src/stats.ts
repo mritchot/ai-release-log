@@ -396,21 +396,40 @@ export async function underLimit(limiter: RateLimit | undefined, ip: string): Pr
  *  hour. */
 const countCode = (ts: number, count: number, service: string): string => `${Math.floor((ts % DAY) / 3600)}h ${count} ${service}`;
 
+/** Visits stored in a UTC day at most, all kinds together. */
+const MAX_VISITS = 20_000;
+
+/** Whether the visitor ?5 already has a visit of kind ?3 to the path ?4
+ *  since midnight, ?9. */
+const COUNTED = 'EXISTS (SELECT 1 FROM views WHERE kind = ?3 AND ts >= ?9 AND visitor = ?5 AND path = ?4)';
+
+/** Visits stored since midnight. Row ids only grow, so this is the newest id
+ *  less the first one of the day: one lookup for each kind, and no count. */
+const STORED =
+  '(SELECT coalesce((SELECT max(id) FROM views) - min(first) + 1, 0) FROM (SELECT ' +
+  '(SELECT id FROM views WHERE kind = k.column1 AND ts >= ?9 ORDER BY ts LIMIT 1) AS first ' +
+  "FROM (VALUES ('page'), ('filter'), ('open'), ('feed')) AS k))";
+
 /** Stores a visit unless the same visitor already counted for that path
- *  today. A feed service's count is stored once an hour for each count it
- *  reports, whatever address or user agent sends it, so its rows say in which
- *  hours of the day each count was reported. */
+ *  today, or the day has all the visits it can hold. A feed service's count
+ *  is stored once an hour for each count it reports, whatever address or user
+ *  agent sends it, so its rows say in which hours of the day each count was
+ *  reported. */
 export async function record(db: D1Database, secret: string, v: Visit, ip: string, ua: string): Promise<void> {
   const day = isoDay(v.ts);
   const count = v.subscribers ?? null;
   const visitor = count === null ? await visitorCode(secret, day, ip, ua) : countCode(v.ts, count, v.browser);
-  await db
-    .prepare(
-      'INSERT INTO views (ts, day, kind, path, visitor, referrer, browser, country, subscribers) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10 ' +
-        'WHERE NOT EXISTS (SELECT 1 FROM views WHERE kind = ?3 AND ts >= ?9 AND visitor = ?5 AND path = ?4)',
-    )
-    .bind(v.ts, day, v.kind, v.path, visitor, v.referrer, v.browser, v.country, Date.parse(`${day}T00:00:00Z`) / 1000, v.subscribers ?? null)
-    .run();
+  const values = [v.ts, day, v.kind, v.path, visitor, v.referrer, v.browser, v.country, Date.parse(`${day}T00:00:00Z`) / 1000];
+  const [, full] = await db.batch([
+    db
+      .prepare(
+        'INSERT INTO views (ts, day, kind, path, visitor, referrer, browser, country, subscribers) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10 ' +
+          `WHERE NOT ${COUNTED} AND ${STORED} < ${MAX_VISITS}`,
+      )
+      .bind(...values, count),
+    db.prepare(`SELECT 1 WHERE NOT ${COUNTED} AND ${STORED} >= ${MAX_VISITS}`).bind(...values),
+  ]);
+  if (full?.results.length) console.warn(JSON.stringify({ visit: `not stored, ${MAX_VISITS} today` }));
 }
 
 

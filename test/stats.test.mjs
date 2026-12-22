@@ -98,6 +98,32 @@ test('a visitor counts once a day for each page, and the report adds them up', a
   assert.match(plan, /SEARCH views USING COVERING INDEX views_dedup \(visitor=\? AND kind=\? AND path=\? AND ts>\?\)/);
 });
 
+test('a UTC day stores 20,000 visits of all kinds at most, and each one it refuses is logged', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const env = database();
+  // 5,000 visits yesterday and 19,998 today, half of them feed reads
+  env.rows(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 24998) INSERT INTO views (ts, day, kind, path, visitor, browser)
+    SELECT iif(i <= 5000, ${NOW - DAY}, ${NOW - 1800}), 'x', iif(i % 2, 'page', 'feed'), '/', 'v' || i, 'Firefox' FROM n`);
+  const statements = [];
+  const DB = { prepare: (sql) => (statements.push(sql), env.DB.prepare(sql)), batch: env.DB.batch };
+  const visit = async (kind, ip, ts = NOW) => {
+    const before = env.rows('SELECT count(*) AS n FROM views')[0].n;
+    await record(DB, 'salt', { ts, kind, path: '/', referrer: null, browser: 'Firefox', country: null }, ip, 'UA');
+    return env.rows('SELECT count(*) AS n FROM views')[0].n - before;
+  };
+  assert.deepEqual([await visit('filter', '203.0.113.1'), await visit('feed', '203.0.113.2')], [1, 1]);
+  // the day is full: a visit already counted is no refusal, and a new one is
+  assert.equal(await visit('feed', '203.0.113.2'), 0);
+  assert.equal(warn.mock.callCount(), 0);
+  for (const kind of ['page', 'filter', 'open', 'feed']) assert.equal(await visit(kind, '203.0.113.3'), 0, kind);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments[0]), Array(4).fill('{"visit":"not stored, 20000 today"}'));
+  assert.equal(await visit('page', '203.0.113.3', NOW + DAY), 1, 'the next day starts at none');
+  // the checks search an index, and read no day of visits
+  const plan = [...new Set(statements)].flatMap((sql) => env.rows(`EXPLAIN QUERY PLAN ${sql}`).map((r) => r.detail)).join('\n');
+  assert.match(plan, /SEARCH views USING COVERING INDEX views_kind_ts \(kind=\? AND ts>\?\)/);
+  assert.doesNotMatch(plan, /SCAN views/);
+});
+
 test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping crawlers', () => {
   assert.equal(isHosting('Amazon.com, Inc.'), true);
   assert.equal(isHosting('Cloudflare, Inc.'), false);
