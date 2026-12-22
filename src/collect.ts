@@ -305,9 +305,13 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   if (items.length === 0 && !source.dateFirstSeen && parsed.some(inTime) && accept(parsed, { ...source, keep: undefined }, now).length === 0) throw new Error('no announcement passed the checks');
   let entries = items.map((i) => toEntry(i, source, now, lastOk));
   if (lastOk !== null && items.some((i) => i.key)) {
-    const { results } = await env.DB.prepare('SELECT id, url, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; url: string; title: string; published: number }>();
     // only the Hugging Face lists have both
-    entries = source.openWeights && source.dateFirstSeen ? newUploads(entries, items, results, lastOk, new Set(parsed.map((i) => idOf(i, source)))) : reworded(entries, results, items, source.dateFirstSeen ? LATE : 0);
+    const uploads = source.openWeights && source.dateFirstSeen;
+    // a lab with two accounts can put a model on the second one later
+    const { results } = await env.DB.prepare("SELECT id, url, title, published FROM entries WHERE source = ?1 OR (?2 AND lab = ?3 AND title LIKE '% weights on Hugging Face')")
+      .bind(source.id, uploads ? 1 : 0, source.lab)
+      .all<{ id: string; url: string; title: string; published: number }>();
+    entries = uploads ? newUploads(entries, items, results, lastOk, new Set(parsed.map((i) => idOf(i, source)))) : reworded(entries, results, items, source.dateFirstSeen ? LATE : 0);
   }
 
   // an address that two sources share belongs to the one listed first

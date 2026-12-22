@@ -73,6 +73,18 @@ test('the rest of a release stays out when its first uploads leave the list, how
   ]);
 });
 
+test('a model that a lab later puts on its other account is not new again', async () => {
+  const env = database();
+  const list = (org) => SOURCES.find((s) => s.page === `https://huggingface.co/${org}`).url;
+  const on = (org, name, day) => ({ ...upload(name, day), id: `${org}/${name}` });
+  const rover = on('Kling-Keye-Official', 'VideoRover', '12-16');
+  serve({ [list('Kling-Keye')]: [on('Kling-Keye', 'Keye-VL-8B-Preview', '11-23')], [list('Kling-Keye-Official')]: [rover] });
+  await collectAll(env, NOW, Infinity);
+  serve({ [list('Kling-Keye')]: [on('Kling-Keye', 'VideoRover', '12-30'), on('Kling-Keye', 'VideoRover-2', '12-30')], [list('Kling-Keye-Official')]: [rover] });
+  await collectAll(env, NOW + 14 * 86400, Infinity);
+  assert.deepEqual(env.rows('SELECT url FROM entries ORDER BY published').map((r) => r.url), ['https://huggingface.co/Kling-Keye-Official/VideoRover', 'https://huggingface.co/Kling-Keye/VideoRover-2']);
+});
+
 test('two changelog lines of one day that start alike are both kept, and a row under an older key stays', async () => {
   const env = database();
   const LOG = SOURCES.find((s) => s.id === 'google-api').url;
