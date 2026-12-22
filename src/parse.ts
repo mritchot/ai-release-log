@@ -4,10 +4,14 @@ import { clip, decodeEntities, enclosed, parseDate, plain } from './util.ts';
 /** Most entries read from one page. The fullest list has about 1,500, and a
  *  broken page of 4 MB can hold a million. */
 export const MAX_ITEMS = 2000;
+/** Longest address read, in characters. A page can give one address to
+ *  thousands of entries. */
+export const MAX_URL = 2000;
 
 /** The http(s) address of `href` against `base`, without a fragment when
  *  `keepHash` is false, or null. */
 export function absolute(href: string, base: string): string | null {
+  if (href.length > MAX_URL) return null;
   try {
     const u = new URL(decodeEntities(href.trim()), base);
     return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;

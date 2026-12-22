@@ -2,7 +2,7 @@ import { classify } from './classify.ts';
 import type { Env } from './env.ts';
 import { SOURCES } from './labs.ts';
 import { USER_AGENT } from './site.ts';
-import { familyOf, parseDescription, parsePublished } from './parse.ts';
+import { familyOf, MAX_URL, parseDescription, parsePublished } from './parse.ts';
 import type { Entry, RawItem, Source, SourceState } from './types.ts';
 import { cut, hash } from './util.ts';
 
@@ -21,8 +21,6 @@ const RETRY_MS = 5000;
 const MAX_NEW = 40;
 /** Sources read at the same time; a Worker allows six open connections. */
 const PARALLEL = 5;
-/** Longest address, in characters. An item with a longer one is dropped. */
-const MAX_URL = 2000;
 
 /** Identity of an announcement: its address without tracking parameters,
  *  a trailing slash or "www". The fragment stays, because some changelogs

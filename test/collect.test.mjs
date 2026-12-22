@@ -354,6 +354,8 @@ const HEADS = [
   ['inworld-tts', `<Update label="${'a '.repeat(25_000)}">\n`, '## a\n', '</Update>'],
   ['spacexsi-news', `<time dateTime="${'2'.repeat(50_000)}">`, '<a data-track="news.card" href="/news/a"></a>'],
   ['spacexsi-api', `<div class="relative">D${'e'.repeat(50_000)} 9`, '<h3 id="a">A</h3>'],
+  ['anthropic-platform', `<item><title>x — December 16, 2026</title><link>/${'a'.repeat(50_000)}</link><description>`, '<p>a</p>', '</description></item>'],
+  ['decart-changelog', `<item><title>December 16, 2026</title><link>/${'a'.repeat(50_000)}</link><description>`, '<h2>a</h2><p>b</p>', '</description></item>'],
 ];
 
 for (const [id, head, entry, end = ''] of HEADS) {
