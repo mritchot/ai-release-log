@@ -324,7 +324,7 @@ export function pagePath(raw: string): string | null {
 export const feedPath = (url: URL): string => `${url.pathname}${toQuery({ ...parseFilters(url.searchParams), q: '' })}`.slice(0, 300);
 
 /** Largest beacon body read, in bytes. */
-export const MAX_HIT = 4096;
+const MAX_HIT = 4096;
 
 /** The beacon's body, or null when it is over MAX_HIT bytes. A larger body
  *  is refused by its stated length, or read no further than the limit. */

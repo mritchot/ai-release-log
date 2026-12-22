@@ -5,9 +5,9 @@ import type { Entry } from './types.ts';
 import { escXml, langOf } from './util.ts';
 
 /** Every feed holds the last 14 days, at least 60 and at most 1,000 items. */
-export const FEED_DAYS = 14;
-export const FEED_MIN = 60;
-export const FEED_MAX = 1000;
+const FEED_DAYS = 14;
+const FEED_MIN = 60;
+const FEED_MAX = 1000;
 /** An older announcement found late still goes out, up to this age. */
 const LATE_DAYS = 30;
 
@@ -29,7 +29,7 @@ const idOf = (e: Entry): string => e.feedId ?? e.id;
 const labName = (e: Entry): string => LAB_BY_ID.get(e.lab)?.name ?? e.lab;
 
 /** The lab leads the title, because a feed reader shows nothing else. */
-export function feedTitle(e: Entry): string {
+function feedTitle(e: Entry): string {
   const lab = labName(e);
   return e.title.toLowerCase().startsWith(lab.toLowerCase()) ? e.title : `${lab}: ${e.title}`;
 }

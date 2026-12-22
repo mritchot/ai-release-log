@@ -656,7 +656,7 @@ const PRODUCTS_OF = byLab(PRODUCTS);
 const named = (list: readonly Topic[], text: string): string[] => list.filter((t) => t.pattern.test(text)).map((t) => t.id);
 
 /** The lab's model families a text names. */
-export const familiesIn = (lab: string, text: string): string[] => named(FAMILIES_OF.get(lab) ?? [], text);
+const familiesIn = (lab: string, text: string): string[] => named(FAMILIES_OF.get(lab) ?? [], text);
 
 /** The first of the lab's models a title names, with its version. */
 export function modelIn(lab: string, text: string): { name: string; index: number } | null {
