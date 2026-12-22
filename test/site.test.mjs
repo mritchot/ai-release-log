@@ -12,6 +12,7 @@ const { SOURCES } = await import('../src/labs.ts');
 const { record, statsData } = await import('../src/stats.ts');
 const { weeklyReport } = await import('../src/digest.ts');
 const { send } = await import('../src/email.ts');
+const { sitemap } = await import('../src/sitemap.ts');
 
 const site = new Site({}, { DB: database().DB, SITE_URL: 'https://aireleaselog.com' });
 const get = (path) => site.fetch(new Request(`https://aireleaselog.com${path}`));
@@ -126,6 +127,17 @@ test('the favicon carries its light colors on the paths, so it draws right where
   );
   // the style block holds the dark colors only
   assert.match(/<style>(.*)<\/style>/s.exec(svg)?.[1] ?? '', /^@media\(prefers-color-scheme:dark\)\{\.c\{fill:#e6e2d9\}\.o\{stroke:#78a0f0\}\}$/);
+});
+
+test('the sitemap lists the site pages, every followed lab, and each model with an announcement, by the date of the newest', async () => {
+  const entry = (day, lab, models = []) => ({ lab, models, published: Date.UTC(2026, 11, day, 12) / 1000 });
+  const xml = sitemap([entry(10, 'anthropic', ['claude-opus']), entry(12, 'anthropic', ['claude-opus', 'no-such-model']), entry(14, 'openai'), entry(3, 'anthropic', ['claude-opus'])]);
+  const pages = [...xml.matchAll(/<url><loc>https:\/\/aireleaselog\.com(.+?)<\/loc>(?:<lastmod>(.+?)<\/lastmod>)?<\/url>/g)].map(([, path, day]) => [path, day]);
+  const labs = [...new Set(SOURCES.map((s) => s.lab))].map((lab) => [`/labs/${lab}/`, { anthropic: '2026-12-12', openai: '2026-12-14' }[lab]]);
+  const expected = [['/', '2026-12-14'], ['/labs/', '2026-12-14'], ['/feeds/', '2026-12-14'], ['/contact/', undefined], ...labs, ['/models/claude-opus/', '2026-12-12']];
+  assert.deepEqual(pages.sort(), expected.sort());
+  const answer = await get('/sitemap.xml');
+  assert.deepEqual([answer.status, answer.headers.get('content-type')], [200, 'application/xml; charset=utf-8']);
 });
 
 test('static files get the security headers the Worker sends, and so do its redirects', async () => {
