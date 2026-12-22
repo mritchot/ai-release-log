@@ -441,6 +441,11 @@ export function resolve(entries: readonly Entry[]): Entry[] {
   const uploaded = new Set<string>();
   // of the entries merged into one, the one collected first
   const earliest = new Map<string, Entry>();
+  // an upload states the kind of its model; the entry it joins may not
+  const join = (upload: Entry, e: Entry): void => {
+    drop.add(upload.id);
+    change.set(e.id, { ...change.get(e.id), kind: change.get(e.id)?.kind ?? kindOf(upload, upload.models) });
+  };
   for (const list of byLab.values()) {
     const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
     const models = list.filter((e) => !HUB.test(e.title)).map((e) => ({ e, text: key(e.title), about: subject(e.title) }));
@@ -455,10 +460,10 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       const exact = found.filter((m) => names(m.text, key(u.label)));
       for (const m of found) {
         uploaded.add(m.e.id);
-        if (m.e.weights !== 'open' || m.e.type !== 'model') change.set(m.e.id, { type: 'model', weights: 'open' });
+        if (m.e.weights !== 'open' || m.e.type !== 'model') change.set(m.e.id, { ...change.get(m.e.id), type: 'model', weights: 'open' });
         const after = m.e.published - u.e.published;
         // a repository can be made long before its model is announced
-        if ((exact.length === 0 || exact.includes(m)) && after >= -2 * DAY && after <= (m.about === u.name || (norm(m.about) === norm(u.name) && (sizes(m.e.title).length === 0 || sizes(u.label).length > 0)) ? 90 : 21) * DAY) drop.add(u.e.id);
+        if ((exact.length === 0 || exact.includes(m)) && after >= -2 * DAY && after <= (m.about === u.name || (norm(m.about) === norm(u.name) && (sizes(m.e.title).length === 0 || sizes(u.label).length > 0)) ? 90 : 21) * DAY) join(u.e, m.e);
       }
     }
     // variants a lab put out the same day, "X" with "X Turbo" and "X Base", are
@@ -468,7 +473,7 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       if (drop.has(e.id)) continue;
       const variants = [...whole].filter(([v, other]) => v !== e && !drop.has(v.id) && v.source === e.source && Math.abs(v.published - e.published) <= DAY && other.startsWith(`${name} `)).map(([v]) => v);
       if (variants.length < 2) continue;
-      for (const v of variants) drop.add(v.id);
+      for (const v of variants) join(v, e);
       change.set(e.id, { ...change.get(e.id), summary: `${e.summary} Also released: ${variants.map((v) => v.title.replace(HUB, '')).join(', ')}.`.trim() });
     }
     const kept: Entry[] = [];
@@ -496,12 +501,12 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       const first = [stay, go].map((x) => earliest.get(x.id) ?? x).sort((a, b) => a.seen - b.seen || (a.id < b.id ? -1 : 1))[0] ?? stay;
       earliest.set(stay.id, first);
       const both = (k: 'models' | 'products'): string[] => [...new Set([...s[k], ...g[k]])];
-      change.set(stay.id, { ...change.get(stay.id), feedId: first.id, type, models: both('models'), products: both('products'), stage: s.stage ?? g.stage, weights: uploaded.has(stay.id) ? 'open' : s.weights ?? g.weights });
+      change.set(stay.id, { ...change.get(stay.id), feedId: first.id, type, models: both('models'), products: both('products'), stage: s.stage ?? g.stage, weights: uploaded.has(stay.id) ? 'open' : s.weights ?? g.weights, kind: s.kind ?? g.kind });
       if (stay !== twin) kept[kept.indexOf(twin)] = stay;
     }
   }
   return entries
     .filter((e) => !drop.has(e.id))
     .map((e) => ({ ...e, ...change.get(e.id) }))
-    .map((e) => ({ ...e, kind: e.type === 'model' ? kindOf(e, e.models) : null }));
+    .map((e) => ({ ...e, kind: e.type === 'model' ? kindOf(e, e.models) ?? e.kind : null }));
 }

@@ -276,6 +276,15 @@ test('the kind of a new model: its family, its task, the words, then the lab', (
   assert.equal(kind('Introducing Veo 5', '', 'google', 'product'), null);
 });
 
+test('an entry that does not say its kind takes it from the uploads merged into it', () => {
+  const hub = (name, task) => entry({ lab: 'meta', source: 'meta-hub-meta-models', type: 'model', weights: 'open', title: `${name} weights on Hugging Face`, summary: `${task} with downloadable weights.`, published: NOW - 3600 });
+  const post = (source) => entry({ lab: 'meta', source, title: 'Introducing Muse Pebble', published: NOW });
+  const kinds = (...list) => resolve(list).map((e) => [e.title, e.kind]);
+  assert.deepEqual(kinds(post('meta-research'), hub('Muse Pebble', 'Image model')), [['Introducing Muse Pebble', 'image']]);
+  assert.deepEqual(kinds(post('meta-newsroom'), post('meta-research'), hub('Muse Pebble', 'Image model')), [['Introducing Muse Pebble', 'image']]);
+  assert.deepEqual(kinds(hub('Muse Pebble Turbo', 'Image model'), hub('Muse Pebble Base', 'Image model'), hub('Muse Pebble', 'Model')), [['Muse Pebble weights on Hugging Face', 'image']]);
+});
+
 test('search treats hyphens and spaces alike, and finds a family by name', () => {
   const list = [entry({ id: 'g', title: 'GPT-6.3 Astra' }), entry({ id: 'h', title: 'Six GPT tips for 2026' })];
   for (const q of ['gpt-6', 'gpt%206.3', 'GPT_6']) assert.deepEqual(applyFilters(list, filters(`q=${q}`), NOW).map((e) => e.id), ['g'], q);
