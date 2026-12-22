@@ -1,7 +1,7 @@
 /** Labs that publish a dated list on their own site and no feed. One reader
  *  serves nearly all of them, with a few short patterns for each site. */
 import { flight, item, matches, objects, parsePattern, present } from '../parse.ts';
-import type { Lab, RawItem, Source } from '../types.ts';
+import type { RawItem, Source } from '../types.ts';
 import { decodeEntities, enclosed, plain, plainMarkdown } from '../util.ts';
 import { arr, rec, slug, str } from './shared.ts';
 
@@ -124,8 +124,6 @@ function jevReleases(body: string, source: Pick<Source, 'url'>): RawItem[] {
 }
 
 // --- the list ---
-
-export const PAGES_B_LABS: readonly Lab[] = [];
 
 export const PAGES_B: readonly Source[] = [
   // language models
