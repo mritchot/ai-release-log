@@ -83,7 +83,7 @@ export function googleChangelog(body: string, source: Pick<Source, 'url'>): RawI
   const page = source.url.replace(/\.md$/, '');
   const out: (RawItem | null)[] = [];
   for (const s of body.split(/^## /m).slice(1)) {
-    const head = /^([A-Z][a-z]+ \d{1,2}, \d{4})(?:\s*\{#([^}]+)\})?/.exec(s);
+    const head = /^([A-Z][a-z]{2,8} \d{1,2}, \d{4})(?:\s*\{#([^}]{1,200})\})?/.exec(s);
     if (!head) continue;
     for (const raw of s.slice(head[0].length).split(/^(?:\*|-)\s+/m).slice(1)) {
       const text = plainMarkdown(raw.replace(/\s+/g, ' ')).replace(/^Release of /, '');
@@ -179,7 +179,7 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
         {
           url: m[1] ?? '',
           title: enclosed(row, /text-pretty(?:(?!text-pretty)[^"])*">/, /<\/span>/)[0]?.[1] ?? '',
-          date: /<time dateTime="([\d-]+)"/i.exec(row)?.[1] ?? '',
+          date: /<time dateTime="([\d-]{8,10})"/i.exec(row)?.[1] ?? '',
           tags: [plain(/md:pr-4">((?:(?!md:pr-4">)[^<])+)</.exec(row)?.[1] ?? '').toLowerCase()].filter(Boolean),
         },
         source.url,
@@ -187,12 +187,12 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
     );
   }
   // the newest posts are cards, each dated by the time element before it
-  const times = /<time dateTime="([\d-]+)"/gi;
+  const times = /<time dateTime="([\d-]{8,10})"/gi;
   let time = times.exec(html);
   let before = '';
   for (const [m, card = ''] of enclosed(html, /<a data-track="news\.(?!previous)[a-z]+"(?=[^<>]*href="(\/news\/[^"]+)")[^<>]*>/, /<\/a>/)) {
     for (; time && time.index + time[0].length <= m.index; time = times.exec(html)) before = time[1] ?? '';
-    const own = /<time dateTime="([\d-]+)"/i.exec(card)?.[1];
+    const own = /<time dateTime="([\d-]{8,10})"/i.exec(card)?.[1];
     out.push(item({ url: m[1] ?? '', title: enclosed(card, /sr-only">: /, /<\/span>/)[0]?.[1] ?? '', date: own ?? before }, source.url));
   }
   return present(out);
@@ -221,7 +221,7 @@ export function grokNotes(body: string, source: Pick<Source, 'url'>): RawItem[] 
   let month = 12;
   let day = '';
   const token =
-    /<h2 id="[^"]+"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h2>|<div class="relative">([A-Z][a-z]+ \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h3>(?:\s|<\/span>)*(?:<p[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,20000}?)<\/p>)?/g;
+    /<h2 id="[^"]+"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h2>|<div class="relative">([A-Z][a-z]{2,8} \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h3>(?:\s|<\/span>)*(?:<p[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,20000}?)<\/p>)?/g;
   for (const m of body.matchAll(token)) {
     if (m[1] !== undefined) {
       const head = /^([A-Z][a-z]+)(?: (\d{4}))?/.exec(plain(m[1]));

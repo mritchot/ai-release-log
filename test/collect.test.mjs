@@ -339,6 +339,22 @@ test('Grok release notes: a 4 MB page of unclosed notes is read in under a secon
   assert.ok(filled('spacexsi-api', '', '<h3 id="a"></h3><p>') < 1000);
 });
 
+/** For each changelog that dates or links its entries by the line above them,
+ *  a line of 50,000 characters, an entry, and the end of the page. */
+const HEADS = [
+  ['google-api', `## December 16, 2026 {#${'a'.repeat(50_000)}}\n\n`, '* a\n'],
+  ['google-api', `## D${'e'.repeat(50_000)} 16, 2026\n\n`, '* a\n'],
+  ['inworld-tts', `<Update label="${'a '.repeat(25_000)}">\n`, '## a\n', '</Update>'],
+  ['spacexsi-news', `<time dateTime="${'2'.repeat(50_000)}">`, '<a data-track="news.card" href="/news/a"></a>'],
+  ['spacexsi-api', `<div class="relative">D${'e'.repeat(50_000)} 9`, '<h3 id="a">A</h3>'],
+];
+
+for (const [id, head, entry, end = ''] of HEADS) {
+  test(`${id}: 20,000 entries below ${JSON.stringify(head.slice(0, 27))} and 50,000 characters are read in under a second`, () => {
+    assert.ok(unclosed(id, entry, [head, end]) < 1000);
+  });
+}
+
 test('a reworded changelog line keeps its stored id', () => {
   const e = (id, title, published = NOW) => ({ id, title, published });
   const stored = [e('a', 'Added video input to the Responses API'), e('b', 'New billing page')];

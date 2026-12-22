@@ -35,7 +35,7 @@ export function mintlifyUpdates(body: string, source: Pick<Source, 'url'>): RawI
   const out: (RawItem | null)[] = [];
   // split, not one expression over the page: an unclosed tag would make that slow
   for (const part of body.split('<Update ').slice(1)) {
-    const u = /^label="([^"]+)"[^<>]*>/.exec(part);
+    const u = /^label="([^"]{1,200})"[^<>]*>/.exec(part);
     const end = part.indexOf('</Update>');
     if (!u || end < 0) continue;
     const inner = part.slice(u[0].length, end).replace(/^[ \t]+/gm, '');
