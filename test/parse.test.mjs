@@ -17,6 +17,14 @@ test('dates: the forms the sources use', () => {
   assert.equal(parseDate(''), null);
 });
 
+test('dates: a thousand looks at two million digits take under a second', () => {
+  const digits = '2'.repeat(2_000_000);
+  const began = performance.now();
+  for (let i = 0; i < 1000; i += 1) assert.equal(parseDate(digits), null);
+  assert.ok(performance.now() - began < 1000);
+  assert.equal(parseDate(`  Tue, 15 Dec 2026 21:50:01 +0000${' '.repeat(50)}`).published, Date.UTC(2026, 11, 15, 21, 50, 1) / 1000);
+});
+
 test('RSS: CDATA, entities, categories and a missing description', () => {
   const items = parseFeed(
     `<rss><channel><title>Feed</title>

@@ -141,8 +141,10 @@ export function hash(s: string): string {
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /** Reads the date forms the sources use. A date with no time gives midnight
- *  UTC and hasTime false. Returns null for anything else. */
+ *  UTC and hasTime false. Returns null for anything else, and for text over
+ *  100 characters: a page can give one date to thousands of entries. */
 export function parseDate(raw: string): { published: number; hasTime: boolean } | null {
+  if (raw.length > 100) return null;
   const s = raw.trim().replace(/(\d)(st|nd|rd|th)\b/gi, '$1');
   const day = (y: number, m: number, d: number) => {
     const t = Date.UTC(y, m - 1, d);
