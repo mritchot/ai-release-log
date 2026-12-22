@@ -28,7 +28,7 @@ function ibmResearch(body: string, source: Source): RawItem[] {
 }
 
 /** Old posts were imported in batches and carry the second of the import. */
-export function withoutBatches(body: string, source: Source): RawItem[] {
+function withoutBatches(body: string, source: Source): RawItem[] {
   const items = parseFeed(body, source);
   const at = new Map<number, number>();
   for (const i of items) at.set(i.published, (at.get(i.published) ?? 0) + 1);
@@ -36,7 +36,7 @@ export function withoutBatches(body: string, source: Source): RawItem[] {
 }
 
 /** The blog has no feed; its page carries the list as data. */
-export function cursorBlog(body: string, source: Pick<Source, 'url'>): RawItem[] {
+function cursorBlog(body: string, source: Pick<Source, 'url'>): RawItem[] {
   return present(
     objects(flight(body), /\{"slug":"[^"]+","href":"\/blog\//g)
       .map(rec)

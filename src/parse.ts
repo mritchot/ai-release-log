@@ -92,7 +92,7 @@ export function flight(html: string): string {
 }
 
 /** The body of a JSON string literal, as text. */
-export function unquote(inner: string): string {
+function unquote(inner: string): string {
   try {
     return JSON.parse(`"${inner}"`) as string;
   } catch {

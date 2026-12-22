@@ -11,7 +11,7 @@ const TIMEOUT_MS = 25_000;
 /** Largest response read, in bytes. */
 const MAX_BYTES = 4_000_000;
 /** Announcements older than this are left out of the first collection. */
-export const BACKFILL_DAYS = 180;
+const BACKFILL_DAYS = 180;
 /** How old a source's own date can be, in seconds, when the entry is new and
  *  gets the time it was first seen. */
 const LATE = 60 * 86400;
@@ -45,7 +45,7 @@ export function canonical(url: string): string {
 }
 
 /** The address, or the source's own key when several items share one. */
-export const identity = (item: RawItem, source: Pick<Source, 'id'>): string => (item.key ? `${source.id}|${item.key}` : canonical(item.url));
+const identity = (item: RawItem, source: Pick<Source, 'id'>): string => (item.key ? `${source.id}|${item.key}` : canonical(item.url));
 const idOf = (item: RawItem, source: Pick<Source, 'id' | 'lab'>): string => `${source.lab}-${hash(identity(item, source))}`;
 
 /** Whether an address is on one of the source's hosts, or below one. */
@@ -116,7 +116,7 @@ export function toEntry(raw: RawItem, source: Source, now: number, lastOk: numbe
  *  new release. This leaves those out. A repository older than the last read
  *  may have been private until now, so its age alone does not make it one of
  *  the rest. `listed` has the id of every release on the list. */
-export function newUploads(entries: readonly Entry[], items: readonly RawItem[], stored: readonly { id: string; url: string; title: string }[], lastOk: number, listed: ReadonlySet<string>): Entry[] {
+function newUploads(entries: readonly Entry[], items: readonly RawItem[], stored: readonly { id: string; url: string; title: string }[], lastOk: number, listed: ReadonlySet<string>): Entry[] {
   const known = new Map(stored.map((r) => [r.id, r.url]));
   const label = (title: string): string => title.replace(/ weights on Hugging Face$/, '').toLowerCase().replace(/ /g, '-');
   const gone = new Set(stored.filter((r) => !listed.has(r.id)).map((r) => label(r.title)));

@@ -173,7 +173,7 @@ function texts(html: string): string[] {
   return [...html.matchAll(/>([^<>]+)</g)].map((t) => plain(t[1] ?? '')).filter(Boolean);
 }
 
-export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
+function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const html = drop(body, /<!--/, /-->/);
   const out: (RawItem | null)[] = [];
   for (const [m, row = ''] of enclosed(html, /<a data-track="news\.previous"(?=[^<>]*href="(\/news\/[^"]+)")[^<>]*>/, /<\/a>/)) {
@@ -201,7 +201,7 @@ export function spacexsiNews(body: string, source: Pick<Source, 'url'>): RawItem
   return present(out);
 }
 
-export function grokNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
+function grokNews(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const out: (RawItem | null)[] = [];
   for (const [m, inner = ''] of enclosed(body, /<a data-track="news\.(list|card|featured)\.[^"]*"(?=[^<>]*? href="([^"]+)")[^<>]*>/, /<\/a>/)) {
     const t = texts(`>${inner}<`);
