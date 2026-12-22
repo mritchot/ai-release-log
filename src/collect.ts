@@ -6,7 +6,7 @@ import { familyOf, isFormat, MAX_ITEMS, MAX_URL, parseDescription, parsePublishe
 import type { Entry, RawItem, Source, SourceState } from './types.ts';
 import { cut, hash, isoDay } from './util.ts';
 
-/** Sent with every request, so a lab can see what reads its site. */
+/** Longest time for one address, its redirects and body included. */
 const TIMEOUT_MS = 25_000;
 /** Largest response read, in bytes. */
 const MAX_BYTES = 4_000_000;

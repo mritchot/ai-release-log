@@ -9,8 +9,7 @@ export const MAX_ITEMS = 2000;
  *  thousands of entries. */
 export const MAX_URL = 2000;
 
-/** The http(s) address of `href` against `base`, without a fragment when
- *  `keepHash` is false, or null. */
+/** The http(s) address of `href` against `base`, fragment included, or null. */
 export function absolute(href: string, base: string): string | null {
   if (href.length > MAX_URL) return null;
   try {
