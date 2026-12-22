@@ -32,6 +32,9 @@ export interface View {
 export const LISTS_COVER = 'Lists cover the last 30 days, and feed lists cover yesterday.';
 /** Rows a list shows before it folds. */
 export const LIST_ROWS = 6;
+/** Rows a list holds at most: visitors choose the names of the sites they
+ *  come from, so nothing else bounds it. */
+const TALLY_MAX = 100;
 /** The fewest days the chart draws, so a new site's few bars stay narrow. */
 const MIN_CHART_DAYS = 14;
 
@@ -74,7 +77,7 @@ export function statsView(s: Stats, t: Traffic): View {
           { title: 'Reader apps', rows: sub.apps },
         ],
       },
-    ],
+    ].map(({ title, lists }) => ({ title, lists: lists.map((l) => ({ ...l, rows: l.rows.slice(0, TALLY_MAX) })) })),
     notes: [
       ...(sub.unnamed > 0 ? [unnamedNote(sub.unnamed)] : []),
       ...(sub.moved.length > 0 ? [movedNote(sub.moved)] : []),

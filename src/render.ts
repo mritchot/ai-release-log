@@ -581,17 +581,13 @@ ${mail('lab or source', 'Email a suggestion')}</section>
   });
 }
 
-/** Rows a list holds at most: visitors choose the names of the sites they
- *  come from, so nothing else bounds it. */
-const TALLY_MAX = 100;
-
 /** A ranked list. Each row's rule is drawn over in ink up to its share of
  *  the largest figure. `name` is HTML. */
 function tally({ title, rows }: List, name: (row: ListRow) => string): string {
   const top = Math.max(1, ...rows.slice(0, 1).map((r) => r.n));
   const list = (part: readonly ListRow[]): string =>
     `<ul class="tally">${part.map((r) => `<li><span>${name(r)}</span><span>${fmt(r.n)}</span><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="${((r.n / top) * 100).toFixed(1)}" height="1"/></svg></li>`).join('')}</ul>`;
-  const rest = rows.slice(LIST_ROWS, TALLY_MAX);
+  const rest = rows.slice(LIST_ROWS);
   return `<div><h3>${title}</h3>${rows.length === 0 ? '<p class="none-yet">None yet</p>' : list(rows.slice(0, LIST_ROWS))}${rest.length > 0 ? `<details class="folded"><summary class="caption">${fmt(rest.length)} more</summary>${list(rest)}</details>` : ''}</div>`;
 }
 

@@ -284,6 +284,17 @@ test('the weekly mail shows the stats page\'s figures and lists in the same orde
   assert.doesNotMatch(mail.html + mail.text, /site6\.test/);
 });
 
+test('the page and the weekly mail count the rows of a long list the same way', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
+  const db = database();
+  const now = Date.now() / 1000;
+  for (let i = 0; i < 107; i++) await record(db.DB, 'salt', { ts: now - 86400, kind: 'page', path: '/', referrer: `site${i}.test`, browser: 'Firefox', country: 'SG' }, `10.0.0.${i}`, 'UA');
+  const page = await (await call(new Request('https://stats.aireleaselog.com/'), { DB: db.DB, SITE_URL, DEV: '1' })).text();
+  const mail = await weeklyReport(db.DB, new Map(), now, SITE_URL);
+  assert.equal(page.match(/>site\d+\.test</g).length, 100);
+  for (const text of [page, mail.html, mail.text]) assert.deepEqual(text.match(/\d+ more/g), ['94 more']);
+});
+
 test('an announcement counts as opened only when the site lists it', async () => {
   const db = database();
   const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
