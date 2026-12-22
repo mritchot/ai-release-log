@@ -46,8 +46,9 @@
   // Needs Workers Paid: a run makes more requests than the Free plan allows.
   "limits": { "cpu_ms": 30000 },
   // Workers Logs keep console output and uncaught exceptions. The log entry
-  // for every request and cron run is off.
-  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // for every request and cron run is off, and an address is kept without its
+  // query string, which can hold a reader's search words.
+  "observability": { "enabled": true, "redact_query_string": true, "logs": { "invocation_logs": false } },
   // Workers Cache keeps the site's pages and feeds for as long as their
   // cache-control allows. It keys on the path, not the host, so only `Site`
   // is cached; the default handler routes hosts and counts feed readers.
