@@ -273,9 +273,13 @@ function sharing(): (source: Source, headers: Record<string, string>) => Promise
 }
 
 async function collectSource(env: Env, source: Source, prev: SourceState | undefined, now: number, shared: ReturnType<typeof sharing>): Promise<number> {
+  const version = env.VERSION?.id ?? null;
   const conditional: Record<string, string> = {};
-  if (prev?.ok && prev.etag) conditional['if-none-match'] = prev.etag;
-  if (prev?.ok && prev.lastModified) conditional['if-modified-since'] = prev.lastModified;
+  // another version of the Worker can read more from the same page
+  if (prev?.ok && prev.version === version) {
+    if (prev.etag) conditional['if-none-match'] = prev.etag;
+    if (prev.lastModified) conditional['if-modified-since'] = prev.lastModified;
+  }
   const { res, text } = await shared(source, conditional);
   if (res.status === 304) {
     await env.DB.prepare('UPDATE source_state SET checked = ?1, ok = 1, last_ok = ?1, error = NULL WHERE source = ?2').bind(now, source.id).run();
@@ -352,10 +356,10 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   // while an item is dated ahead, which is read again tomorrow
   const whole = source.follow !== undefined || parsed.some((i) => i.published > now + 86400);
   await env.DB.prepare(
-    `INSERT INTO source_state (source, checked, ok, last_ok, error, items, count_from, etag, last_modified) VALUES (?1, ?2, 1, ?2, NULL, ?3, ?4, ?5, ?6)
-     ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 1, last_ok = ?2, error = NULL, items = ?3, count_from = ?4, etag = ?5, last_modified = ?6`,
+    `INSERT INTO source_state (source, checked, ok, last_ok, error, items, count_from, etag, last_modified, version) VALUES (?1, ?2, 1, ?2, NULL, ?3, ?4, ?5, ?6, ?7)
+     ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 1, last_ok = ?2, error = NULL, items = ?3, count_from = ?4, etag = ?5, last_modified = ?6, version = ?7`,
   )
-    .bind(source.id, now, items.length, countFrom, whole ? null : res.headers.get('etag'), whole ? null : res.headers.get('last-modified'))
+    .bind(source.id, now, items.length, countFrom, whole ? null : res.headers.get('etag'), whole ? null : res.headers.get('last-modified'), version)
     .run();
   return entries.length;
 }
@@ -407,6 +411,7 @@ export async function loadStates(db: D1Database): Promise<Map<string, SourceStat
         items: Number(r.items),
         etag: r.etag === null ? null : String(r.etag),
         lastModified: r.last_modified === null ? null : String(r.last_modified),
+        version: r.version === null ? null : String(r.version),
         countFrom: r.count_from === null ? null : Number(r.count_from),
       },
     ]),

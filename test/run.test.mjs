@@ -184,6 +184,14 @@ test('a list that changes behind an unchanged index is read again', async () => 
   assert.deepEqual(env.rows('SELECT title FROM entries ORDER BY title').map((r) => r.title), ['Sonic-3 is generally available', 'Sonic-4 is generally available']);
 });
 
+test('an unchanged list is read again in full by a new version of the Worker', async () => {
+  const env = database();
+  const page = feed([['Introducing GPT-9', 'https://openai.com/index/gpt-9', 'Product']]);
+  const asked = tagged({ [OPENAI]: page });
+  for (const [i, id] of ['one', 'one', 'two', 'two'].entries()) await collectAll({ ...env, VERSION: { id } }, NOW + i * 3600, Infinity);
+  assert.deepEqual(asked.map(([, status]) => status), [200, 304, 200, 304]);
+});
+
 test('three runs read every source once, and a shared address once', async () => {
   const env = database();
   const asked = new Map();

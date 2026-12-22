@@ -54,6 +54,8 @@ export interface SourceState {
   items: number;
   etag: string | null;
   lastModified: string | null;
+  /** The version of the Worker that stored the validators. */
+  version: string | null;
   /** Entries first seen after this count toward the daily limit. */
   countFrom: number | null;
 }

@@ -20,6 +20,8 @@ export interface Env {
   FEED_LIMIT?: RateLimit;
   /** Addresses with a query string answered per client a minute. Unset, every one is. */
   RENDER_LIMIT?: RateLimit;
+  /** The version of the Worker that runs. Unset, all versions count as one. */
+  VERSION?: WorkerVersionMetadata;
   /** "1" in local development: mail is printed, not sent. */
   DEV?: string;
 }
