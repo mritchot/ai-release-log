@@ -19,6 +19,7 @@ const part = (more = {}) => {
     contains: () => true,
     getAttribute: () => 'false',
     setAttribute() {},
+    removeAttribute() {},
     replaceWith() {},
     getBoundingClientRect: () => ({ top: 0 }),
     querySelector: () => part(),
@@ -36,8 +37,9 @@ function open(t, wait, entries = ['/']) {
   const here = () => new URL(entries[at], 'https://aireleaselog.com');
   const box = part({ name: 'q', value: here().searchParams.get('q') ?? '' });
   const form = part({ elements: { namedItem: () => box } });
+  const window = part();
   runInNewContext(SCRIPT, {
-    window: part(),
+    window,
     document: part({ activeElement: box, getElementById: (id) => (id === 'filters' ? form : part()), querySelector: () => null }),
     // the visit counter stops here
     navigator: { webdriver: true },
@@ -65,6 +67,7 @@ function open(t, wait, entries = ['/']) {
     type: (text) => { box.value = text; form.on.input({ target: box }); },
     enter: () => form.on.submit({ preventDefault() {} }),
     leave: () => box.on.blur(),
+    move: (by) => { at += by; window.on.popstate(); },
     pass: async (ms) => {
       for (let i = 0; i < ms; i += 10) {
         t.mock.timers.tick(10);
@@ -110,5 +113,52 @@ test('a search typed with pauses adds one history entry, however slow the answer
     gone.type(text);
     await gone.pass(text === 'open' ? 400 : 1000);
     assert.deepEqual(gone.entries, entries);
+  }
+});
+
+test('Back and Forward set the search box, and leave it alone when the reader types before the answer', async (t) => {
+  const page = open(t, 600, ['/', '/?q=open']);
+  for (const [by, text] of [[-1, ''], [1, 'open']]) {
+    page.move(by);
+    await page.pass(1000);
+    assert.equal(page.box.value, text);
+  }
+  page.move(-1);
+  await page.pass(100);
+  page.type('new words');
+  await page.pass(1000);
+  assert.deepEqual([page.box.value, page.entries], ['new words', ['/', '/?q=new+words']]);
+  // and when a second step back or forward cancels the first
+  page.move(-1);
+  await page.pass(100);
+  page.type('gemma');
+  page.move(1);
+  await page.pass(1000);
+  assert.deepEqual([page.box.value, page.entries], ['gemma', ['/', '/?q=new+words', '/?q=gemma']]);
+  // and when the answer lands between two keys
+  page.move(-1);
+  page.type('');
+  for (const key of 'open models') {
+    page.type(page.box.value + key);
+    await page.pass(100);
+  }
+  await page.pass(1000);
+  const entries = ['/', '/?q=new+words', '/?q=open+models'];
+  assert.deepEqual([page.box.value, page.entries], ['open models', entries]);
+  // words typed before a step are dropped, even when the next step cancels it
+  page.type('open models for code');
+  page.move(-1);
+  await page.pass(100);
+  page.move(1);
+  await page.pass(1000);
+  assert.deepEqual([page.box.value, page.entries], ['open models', entries]);
+  // Enter on the words of the list still shown lets the step go on; on others it searches
+  for (const [text, box, after] of [['open models', 'new words', entries], ['gemma', 'gemma', ['/', '/?q=gemma']]]) {
+    page.move(-1);
+    await page.pass(100);
+    page.type(text);
+    page.enter();
+    await page.pass(1000);
+    assert.deepEqual([page.box.value, page.entries], [box, after]);
   }
 });

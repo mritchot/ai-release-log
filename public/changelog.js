@@ -240,6 +240,7 @@
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     clearTimeout(timer);
+    timer = 0;
     if (address() !== shown) go(address(), typing && !adding ? 'replace' : 'push');
     typing = false;
   });
@@ -291,6 +292,12 @@
     });
   });
 
+  /* put the address's words in the search box, unless words typed since the
+     last step back or forward wait to be searched */
+  function words() {
+    if (!timer) form.elements.namedItem('q').value = new URLSearchParams(location.search).get('q') || '';
+  }
+
   window.addEventListener('popstate', function () {
     /* a jump within the page, such as the skip link, changes nothing here */
     if (location.pathname + location.search === shown) {
@@ -298,14 +305,13 @@
         pending.abort();
         moving = false;
         document.getElementById('results').removeAttribute('aria-busy');
+        words();
       }
       return;
     }
     clearTimeout(timer);
+    timer = 0;
     typing = false;
-    go(location.pathname + location.search, '').then(function () {
-      var q = new URLSearchParams(location.search).get('q') || '';
-      form.elements.namedItem('q').value = q;
-    });
+    go(location.pathname + location.search, '').then(function (ok) { if (ok) words(); });
   });
 })();
