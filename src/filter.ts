@@ -314,6 +314,9 @@ const key = once(plain);
 const head = once((title) => plain(title.split(/[:：]/)[0] ?? ''));
 const DAY = 86400;
 const HUB = / weights on Hugging Face$/;
+/** Sources that list no uploads, whatever a title of theirs says. */
+const NO_UPLOADS = new Set(SOURCES.filter((s) => !s.openWeights).map((s) => s.id));
+const isUpload = (e: Entry): boolean => HUB.test(e.title) && !NO_UPLOADS.has(e.source);
 
 /** Words that turn a model's name into another model's name. */
 /** Names a lab uploads under while it announces another. */
@@ -482,8 +485,8 @@ export function resolve(entries: readonly Entry[]): Entry[] {
     if (kind) for (const e of into) if (!change.get(e.id)?.kind) change.set(e.id, { ...change.get(e.id), kind });
   };
   for (const list of byLab.values()) {
-    const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, sizes: sizes(u.label), spelling: norm(u.label), full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
-    const posts = (uploads.length > 0 ? list : []).filter((e) => !HUB.test(e.title)).map((e) => ({ e, sizes: sizes(e.title), text: key(e.title), about: subject(e.title) })).map((p) => ({ ...p, spelling: norm(p.about) }));
+    const uploads = list.filter(isUpload).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, sizes: sizes(u.label), spelling: norm(u.label), full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
+    const posts = (uploads.length > 0 ? list : []).filter((e) => !isUpload(e)).map((e) => ({ e, sizes: sizes(e.title), text: key(e.title), about: subject(e.title) })).map((p) => ({ ...p, spelling: norm(p.about) }));
     // the posts by the names of uploads they give: in the title, in either
     // reading of it, in a part of it, or as all that the post is about
     const titled = new Map<string, typeof posts>();

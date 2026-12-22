@@ -254,6 +254,14 @@ test('titles match within three days, releases of one model within eight, and a 
   assert.deepEqual(titles(at(0, 'google-app', 'Harbor'), at(1, 'google-models', 'Pebble'), at(2, 'google-models', 'Introducing Harbor'), at(5, 'google-api', 'Harbor')), ['Pebble', 'Introducing Harbor']);
 });
 
+test('only a source of uploads lists uploads', () => {
+  const post = entry({ type: 'model', title: 'Introducing Foo 3', published: NOW });
+  const upload = (source) => entry({ source, type: 'model', title: 'Foo 3 weights on Hugging Face', published: NOW - 3600 });
+  const labels = (source) => resolve([post, upload(source)]).map((e) => [e.title, e.weights]);
+  assert.deepEqual(labels('openai-hub'), [['Introducing Foo 3', 'open']]);
+  assert.deepEqual(labels('openai-news'), [['Introducing Foo 3', null], ['Foo 3 weights on Hugging Face', null]]);
+});
+
 test('two thousand entries of one lab in two days are merged in under a second', () => {
   const list = (f) => Array.from({ length: 2000 }, (_, i) => entry({ lab: 'mistral', source: 'mistral-hub-mistralai', type: 'model', published: NOW, ...f(i, i.toString(36)) })).sort((a, b) => b.published - a.published);
   const hub = ' weights on Hugging Face';
