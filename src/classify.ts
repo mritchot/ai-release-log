@@ -226,8 +226,11 @@ function weightsOf(item: RawItem, source: Source, type: EntryType): Weights | nu
   return LAB_WEIGHTS[source.lab] ?? null;
 }
 
-/** Type, launch stage and weights, from the title, the source's own labels
- *  and the summary, in that order. Null means the source does not say. */
+/** Type, launch stage, and weights, from the title first and the summary after
+ *  it. The source's own labels decide the type only when neither announces a
+ *  model. They decide the stage before the title does, unless the title says
+ *  that a beta is over. They say nothing about the weights. Null means that the
+ *  source does not say. */
 export function classify(item: RawItem, source: Source): { type: EntryType; stage: Stage | null; weights: Weights | null } {
   const type = typeOf(item, source);
   return { type, stage: stageOf(item), weights: weightsOf(item, source, type) };
