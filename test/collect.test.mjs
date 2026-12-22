@@ -394,6 +394,14 @@ test('alibaba-models: a table of 20,000 releases gives 2,000', () => {
   assert.equal(s.parse(`<Tab title="All"><tr><td id="december-16-2026">2026-12-16</td><td>${releases}</td>`, s).length, 2000);
 });
 
+test('two thousand new lines are compared with five hundred stored ones in under a second', () => {
+  const line = (id, title) => ({ id, title, published: NOW });
+  const stored = Array.from({ length: 500 }, (_, i) => line(`old${i}`, `${'word '.repeat(50)}${i}`));
+  const began = performance.now();
+  assert.equal(reworded(Array.from({ length: 2000 }, (_, i) => line(`new${i}`, `n${i}`)), stored).filter((e) => e.id.startsWith('new')).length, 2000);
+  assert.ok(performance.now() - began < 1000);
+});
+
 test('a reworded changelog line keeps its stored id', () => {
   const e = (id, title, published = NOW) => ({ id, title, published });
   const stored = [e('a', 'Added video input to the Responses API'), e('b', 'New billing page')];

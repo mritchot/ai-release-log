@@ -127,7 +127,7 @@ const words = (title: string): Set<string> => new Set(title.toLowerCase().split(
 export function reworded(entries: readonly Entry[], stored: readonly { id: string; title: string; published: number }[]): Entry[] {
   const current = new Set(entries.map((e) => e.id));
   const known = new Set(stored.map((r) => r.id));
-  const gone = stored.filter((r) => !current.has(r.id));
+  const gone = stored.filter((r) => !current.has(r.id)).map((r) => ({ ...r, words: words(r.title) }));
   return entries.map((e) => {
     if (known.has(e.id)) return e;
     const a = words(e.title);
@@ -135,9 +135,8 @@ export function reworded(entries: readonly Entry[], stored: readonly { id: strin
     let score = 0.5;
     gone.forEach((r, i) => {
       if (r.published !== e.published) return;
-      const b = words(r.title);
-      const shared = [...a].filter((w) => b.has(w)).length;
-      const s = shared / (a.size + b.size - shared);
+      const shared = [...a].filter((w) => r.words.has(w)).length;
+      const s = shared / (a.size + r.words.size - shared);
       if (s >= score) [best, score] = [i, s];
     });
     const [row] = best < 0 ? [] : gone.splice(best, 1);
