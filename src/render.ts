@@ -30,7 +30,7 @@ import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN, USER_AGENT } f
 import type { Stats, Traffic } from './stats.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
 import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
-import { LIST_ROWS, statsView, type List, type ListRow, type View } from './view.ts';
+import { LIST_ROWS, LISTS_COVER, statsView, type List, type ListRow, type View } from './view.ts';
 
 /** Rows shown first, and added by each "Show more". */
 export const PAGE = 40;
@@ -623,7 +623,7 @@ export function renderStats(s: Stats, t: Traffic, now: number, site: string): st
     description: 'Visitors and feed subscribers.',
     noindex: true,
     site,
-    main: `<div class="lead"><div><h1>Stats</h1><p class="lede">${esc(longDay(now))}, ${esc(clock(now))}. Lists cover the last 30 days.</p></div></div>
+    main: `<div class="lead"><div><h1>Stats</h1><p class="lede">${esc(longDay(now))}, ${esc(clock(now))}. ${LISTS_COVER}</p></div></div>
 <div class="body stats">
 <section class="group"><h2>Readers</h2>
 <dl class="figures">${v.figures.map((f) => `<div><dt>${f.label}</dt><dd>${f.value} <span class="was">${f.note}</span></dd></div>`).join('')}</dl>

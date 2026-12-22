@@ -269,7 +269,7 @@ test('the weekly mail shows the stats page\'s figures and lists in the same orde
   const page = await (await call(new Request('https://stats.aireleaselog.com/'), { DB: db.DB, SITE_URL, DEV: '1' })).text();
   const mail = await weeklyReport(db.DB, new Map(), now, SITE_URL);
   const plain = (html) => html.replace(/<style>[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ');
-  const words = ['Visitors, 7 days', '8', '0 the week before', 'Visitors, 30 days', 'Opened an announcement', '25%', 'Where they come from', 'Sources', 'site0.test', 'site5.test', '2 more', 'Countries', 'Singapore', 'What they look for', 'Labs', 'Models', 'Claude Opus', 'Announcements opened', 'Introducing <X>', 'OpenAI', 'Feed subscribers', 'Feeds followed', 'Frontier', 'Reader apps', '<b>Reader</b>'];
+  const words = ['Lists cover the last 30 days, and feed lists cover yesterday.', 'Visitors, 7 days', '8', '0 the week before', 'Visitors, 30 days', 'Opened an announcement', '25%', 'Where they come from', 'Sources', 'site0.test', 'site5.test', '2 more', 'Countries', 'Singapore', 'What they look for', 'Labs', 'Models', 'Claude Opus', 'Announcements opened', 'Introducing <X>', 'OpenAI', 'Feed subscribers', 'Feeds followed', 'Frontier', 'Reader apps', '<b>Reader</b>'];
   for (const [name, text] of [['page', plain(page.slice(page.indexOf('<main')))], ['html', plain(mail.html.slice(mail.html.indexOf('<body')))], ['text', mail.text.replace(/\s+/g, ' ')]]) {
     let at = 0;
     for (const word of words) {

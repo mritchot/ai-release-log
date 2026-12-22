@@ -3,7 +3,7 @@
 import { failingSources, statsData, trafficData, type Mail, type Stats } from './stats.ts';
 import type { SourceState } from './types.ts';
 import { clock, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
-import { LIST_ROWS, statsView, type List, type View } from './view.ts';
+import { LIST_ROWS, LISTS_COVER, statsView, type List, type View } from './view.ts';
 
 const DAY = 86400;
 
@@ -12,7 +12,7 @@ export async function weeklyReport(db: D1Database, states: Map<string, SourceSta
   const view = statsView(stats, traffic);
   const failing = failingSources(states, now);
   const subject = `AI Release Log: week to ${isoDay(now - DAY)}`;
-  const lede = `${longDay(now)}, ${clock(now)}. Lists cover the last 30 days.`;
+  const lede = `${longDay(now)}, ${clock(now)}. ${LISTS_COVER}`;
   const page = `${site.replace('://', '://stats.')}/`;
   return { subject, text: text(view, stats, failing, lede, page, site), html: html(view, failing, subject, lede, page, site) };
 }

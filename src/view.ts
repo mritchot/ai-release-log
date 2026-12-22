@@ -27,6 +27,9 @@ export interface View {
   notes: string[];
 }
 
+/** The days behind the lists: the feed lists come from `Subscribers`, which
+ *  counts the last complete day. */
+export const LISTS_COVER = 'Lists cover the last 30 days, and feed lists cover yesterday.';
 /** Rows a list shows before it folds. */
 export const LIST_ROWS = 6;
 /** The fewest days the chart draws, so a new site's few bars stay narrow. */
