@@ -212,7 +212,7 @@ function checks(g: Group, f: Filters, counts: Counts): string {
   const find = g.options.length >= FIND_FROM ? `<input class="find" type="search" data-find="${g.facet}" placeholder="Find a ${what}" aria-label="Find a ${what}" autocomplete="off"><p class="none-found caption" role="status"></p>` : '';
   return `<details class="facet" data-facet="${g.facet}"${g.open || chosen.length > 0 ? ' open' : ''}>
 <summary class="caption">${g.label}${chosen.length > 0 ? `<span class="n">${chosen.length}</span>` : ''}</summary>
-${find}<ul>${[...missing, ...g.options.slice(0, split)].map(option).join('')}</ul>${more}
+${find}<div role="group" aria-label="${g.label}"><ul>${[...missing, ...g.options.slice(0, split)].map(option).join('')}</ul>${more}</div>
 </details>`;
 }
 
@@ -251,10 +251,10 @@ ${radio('scope', 'all', `All <span class="n">${all}</span>`, f.scope === 'all')}
 ${groups.filter((g) => g.options.length > 0 || f[g.facet].length > 0).map((g) => checks(g, f, counts)).join('\n')}
 <details class="facet" data-facet="days"${f.days ? ' open' : ''}>
 <summary class="caption">Date</summary>
-<ul>
+<div role="radiogroup" aria-label="Date"><ul>
 ${radio('days', '', 'Any time', f.days === null)}
 ${PERIODS.map((p) => radio('days', String(p.value), p.label, f.days === p.value)).join('\n')}
-</ul>
+</ul></div>
 </details>
 </div>
 <button class="apply" type="submit">Apply filters</button>

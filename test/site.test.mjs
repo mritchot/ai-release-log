@@ -26,6 +26,18 @@ test('every followed lab, model family and product resolves through its route', 
   for (const path of ['/models/a.y/', '/models/A.X/', '/models/a%2Ex/', '/models/a.x/x/', '/labs/openai.x/']) assert.equal((await get(path)).status, 404, path);
 });
 
+test('the options of each filter are in a group with the filter\'s name', async () => {
+  const html = await (await get(`/?scope=all&model=${FAMILIES[0].id}&product=${PRODUCTS[0].id}`)).text();
+  const filters = html.slice(html.indexOf('id="facets"'), html.indexOf('class="apply"')).split('<details class="facet"').slice(1);
+  const names = filters.map((filter) => {
+    const [head, name, options] = filter.split(/<div role="(?:radio)?group" aria-label="(.+?)">/);
+    assert.equal(name, /<summary class="caption">([^<]+)/.exec(head)?.[1]);
+    assert.doesNotMatch(head + options.split('</div>')[1], /type="(checkbox|radio)"/, name);
+    return name;
+  });
+  assert.deepEqual(names, ['Model weights', 'Lab', 'Model', 'Product', 'Type', 'Kind of model', 'Launch stage', 'Country', 'Date']);
+});
+
 test('a lab or model address without its final slash moves to the one with it', async () => {
   for (const path of [...new Set(SOURCES.map((s) => `/labs/${s.lab}`)), ...FAMILIES.map((f) => `/models/${f.id}`)]) {
     const answer = await get(path);
