@@ -205,9 +205,10 @@ export default {
   },
 
   async scheduled(controller, env, ctx): Promise<void> {
-    const now = Math.floor(Date.now() / 1000);
-    if (controller.cron === DAILY) ctx.waitUntil(daily(env, now));
-    else ctx.waitUntil(collectAll(env, now).finally(() => { if (cache) cache.at = 0; }));
+    // counted from the time the run was due, not the second it starts, so that
+    // each alert's day begins where the last one's ended
+    if (controller.cron === DAILY) ctx.waitUntil(daily(env, Math.floor(controller.scheduledTime / 1000)));
+    else ctx.waitUntil(collectAll(env, Math.floor(Date.now() / 1000)).finally(() => { if (cache) cache.at = 0; }));
   },
 } satisfies ExportedHandler<Env>;
 

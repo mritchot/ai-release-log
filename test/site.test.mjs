@@ -42,7 +42,7 @@ test('the daily run prunes first, and a failed mail skips nothing after it', asy
   };
   const waits = [];
   const env = { DB: db.DB, EMAIL, SITE_URL: 'https://aireleaselog.com', EMAIL_FROM: 'alerts@aireleaselog.com', ALERT_TO: 'author@x.test' };
-  await worker.scheduled({ cron: '0 1 * * *' }, env, { waitUntil: (p) => waits.push(p) });
+  await worker.scheduled({ cron: '0 1 * * *', scheduledTime: Date.now() }, env, { waitUntil: (p) => waits.push(p) });
   await Promise.all(waits);
   assert.equal(sent.length, 2);
   assert.match(sent[0], /Subject: AI Release Log: 1 source stopped working/);
@@ -57,6 +57,27 @@ test('the daily run prunes first, and a failed mail skips nothing after it', asy
   assert.equal(db.rows('SELECT count(*) AS n FROM views')[0].n, 0, 'old visits are pruned');
   assert.equal(errors.mock.callCount(), 1);
   assert.equal(errors.mock.calls[0].arguments[0], 'daily alert');
+});
+
+test('a source that stops is named in one daily alert, however many seconds late each run starts', async (t) => {
+  // Friday to Monday, so no weekly report is sent
+  const first = Date.UTC(2026, 11, 18, 1);
+  t.mock.timers.enable({ apis: ['Date'], now: first });
+  for (const late of [[2, 2, 2, 2], [2, 5, 2, 2], [5, 2, 5, 5]]) {
+    const db = database();
+    await db.DB.prepare("INSERT INTO source_state (source, checked, ok, last_ok, error) VALUES ('anthropic-news', ?1, 0, ?1, 'HTTP 403')").bind(first / 1000 + 4).run();
+    let alerts = 0;
+    const EMAIL = { send: async () => { alerts += 1; } };
+    const env = { DB: db.DB, EMAIL, SITE_URL: 'https://aireleaselog.com', EMAIL_FROM: 'alerts@aireleaselog.com', ALERT_TO: 'author@x.test' };
+    for (const [day, seconds] of late.entries()) {
+      const scheduledTime = first + day * 86400000;
+      t.mock.timers.setTime(scheduledTime + seconds * 1000);
+      const waits = [];
+      await worker.scheduled({ cron: '0 1 * * *', scheduledTime }, env, { waitUntil: (p) => waits.push(p) });
+      await Promise.all(waits);
+    }
+    assert.equal(alerts, 1, late.join(', '));
+  }
 });
 
 test('the favicon carries its light colors on the paths, so it draws right where its style is refused', () => {
