@@ -266,7 +266,7 @@ export function topicOptions(entries: readonly Entry[], f: Pick<Filters, 'scope'
 export const topicName = (facet: 'model' | 'product', id: string): string => (facet === 'model' ? FAMILY_BY_ID : PRODUCT_BY_ID).get(id)?.name ?? id;
 
 export function countryOptions(scope: Scope): Option[] {
-  const codes = new Set(LABS.filter((l) => hasSources(l.id) && inScope(scope, l.id)).map((l) => l.country));
+  const codes = new Set(LABS.filter((l) => l.country && hasSources(l.id) && inScope(scope, l.id)).map((l) => l.country));
   return [...codes].map((c) => ({ value: c, label: countryName(c) })).sort((a, b) => a.label.localeCompare(b.label));
 }
 

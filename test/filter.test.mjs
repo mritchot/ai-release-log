@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { classify } from '../src/classify.ts';
 import { FAMILIES, PRODUCTS, topics } from '../src/families.ts';
 import { atom, feedItems, rss } from '../src/feeds.ts';
-import { applyFilters, countOptions, parseFilters, resolve, topicOptions, toQuery, unknownFilter, without } from '../src/filter.ts';
+import { applyFilters, countOptions, countryOptions, labOptions, parseFilters, resolve, topicOptions, toQuery, unknownFilter, without } from '../src/filter.ts';
 import { BAR, FRONTIER } from '../src/frontier.ts';
 import { LABS, LAB_BY_ID, SOURCES } from '../src/labs.ts';
 import { MAX_SHOW, renderChangelog, renderContact, renderFeeds, renderLabs } from '../src/render.ts';
@@ -59,6 +59,11 @@ test('filters: any value within a group, every group, all search words', () => {
   // a group's own choice does not change its counts
   const c = countOptions(list, filters('weights=open'), NOW);
   assert.deepEqual([c.weights.get('open'), c.weights.get('closed'), c.lab.get('openai')], [1, 1, undefined]);
+});
+
+test('every lab and country in the filters has a label', () => {
+  for (const scope of ['frontier', 'all']) for (const o of [...labOptions(scope), ...countryOptions(scope)]) assert.ok(o.value && o.label, `${scope} ${JSON.stringify(o)}`);
+  assert.deepEqual(countryOptions('frontier').map((o) => o.label), ['China', 'France', 'United States']);
 });
 
 test('one announcement from two sources is shown once', () => {
