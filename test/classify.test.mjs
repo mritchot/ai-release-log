@@ -30,6 +30,16 @@ test('news about a released model is not a release', () => {
   assert.equal(of('google-api', 'Gemini 4 Argon deprecation'), 'api retired -');
 });
 
+test('Qwen names a model with a version or a series, not an app or a tool', () => {
+  for (const title of ['Introducing Qwen Code', 'Qwen Studio', 'Introducing Qwen-Agent', 'QwenCloud', 'Qwen Code and Qwen Studio']) {
+    assert.equal(of('alibaba-qwen', title), 'research - -', title);
+    assert.equal(of('alibaba-platform', title), 'api - -', title);
+  }
+  for (const title of ['QwQ-64B', 'qwen4-max', 'Qwen 4', 'Qwen3.8-Max', 'Qwen-Image-3.0', 'Introducing Qwen Image 3.0', 'Qwen Max', 'qwen-audio-3.1-asr-flash-filetrans', 'Introducing Qwen-Agent-14B']) {
+    assert.equal(of('alibaba-platform', title).split(' ')[0], 'model', title);
+  }
+});
+
 test('announcements that name no model have no weights', () => {
   assert.equal(of('anthropic-changelog', 'Sign in to plugins with your Claude account', '', ['beta', 'claude']), 'product preview -');
   assert.equal(of('anthropic-changelog', 'Rust SDK for the Claude API is now available', '', ['beta', 'claude platform']), 'api preview -');
