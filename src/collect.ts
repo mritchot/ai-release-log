@@ -21,6 +21,8 @@ const RETRY_MS = 5000;
 const MAX_NEW = 40;
 /** Sources read at the same time; a Worker allows six open connections. */
 const PARALLEL = 5;
+/** Longest address, in characters. An item with a longer one is dropped. */
+const MAX_URL = 2000;
 
 /** Identity of an announcement: its address without tracking parameters,
  *  a trailing slash or "www". The fragment stays, because some changelogs
@@ -46,6 +48,7 @@ export function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
 export function accept(items: readonly RawItem[], source: Source, now: number): RawItem[] {
   const seen = new Set<string>();
   return items.filter((item) => {
+    if (item.url.length > MAX_URL) return false;
     let u: URL;
     try {
       u = new URL(item.url);
@@ -67,7 +70,8 @@ export function accept(items: readonly RawItem[], source: Source, now: number): 
 /** `lastOk` is the source's last good check. An item that is new to the
  *  database since then has just appeared, whatever date its source gives. */
 export function toEntry(raw: RawItem, source: Source, now: number, lastOk: number | null = null): Entry {
-  const item = { ...raw, title: cut(raw.title, 300) };
+  // each page loads every stored row, so no source may store a long one
+  const item = { ...raw, title: cut(raw.title, 300), summary: cut(raw.summary, 300), tags: raw.tags.slice(0, 20).map((t) => cut(t, 100)) };
   // a day-only date can be ahead of UTC; never show a time to come
   let published = Math.min(item.published, now);
   if (lastOk !== null && source.dateFirstSeen && item.published > now - 60 * 86400) {

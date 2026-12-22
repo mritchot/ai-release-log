@@ -36,6 +36,13 @@ test('an upload that appears after the first collection is dated when seen', () 
   assert.equal(toEntry(raw({ published: NOW - 5 * 86400 }), hub, NOW, NOW - 7 * 86400).published, NOW - 5 * 86400);
 });
 
+test('an announcement keeps 20 tags of 100 characters and a summary of 300; an address over 2,000 is dropped', () => {
+  const entry = toEntry(raw({ summary: 's'.repeat(5000), tags: Array.from({ length: 50 }, (_, i) => `${i} `.repeat(500)) }), source, NOW);
+  assert.deepEqual([entry.summary.length, entry.tags.length, Math.max(...entry.tags.map((t) => t.length))], [300, 20, 100]);
+  const kept = (length) => accept([raw({ url: 'https://openai.com/'.padEnd(length, 'a') })], source, NOW).length;
+  assert.deepEqual([kept(2000), kept(2001)], [1, 0]);
+});
+
 test('OpenAI release notes: the weekly lists of app fixes are left out', () => {
   const notes = SOURCES.find((s) => s.id === 'openai-release-notes');
   const note = (title, id) => raw({ url: `https://openai.com/products/release-notes#${id}`, title });
