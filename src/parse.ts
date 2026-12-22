@@ -1,6 +1,10 @@
 import type { RawItem, Source } from './types.ts';
 import { clip, decodeEntities, enclosed, parseDate, plain } from './util.ts';
 
+/** Most entries read from one page. The fullest list has about 1,500, and a
+ *  broken page of 4 MB can hold a million. */
+export const MAX_ITEMS = 2000;
+
 /** The http(s) address of `href` against `base`, without a fragment when
  *  `keepHash` is false, or null. */
 export function absolute(href: string, base: string): string | null {
@@ -225,7 +229,8 @@ export function parseHub(body: string): RawItem[] {
   // a date code at the end says when, which the announcement's date does
   const spaced = (name: string): string => name.replace(/[-_]+/g, ' ').replace(/ (?:20)?\d{6}$/, '').trim();
   const models = list
-    .filter((m): m is HubModel & { id: string; createdAt: string } => typeof m.id === 'string' && typeof m.createdAt === 'string' && m.private !== true)
+    .slice(0, MAX_ITEMS)
+    .filter((m): m is HubModel & { id: string; createdAt: string } => typeof m.id === 'string' && m.id.length <= 200 && typeof m.createdAt === 'string' && m.private !== true)
     .map((m) => ({ ...m, at: Math.floor(Date.parse(m.createdAt) / 1000) }))
     .filter((m) => Number.isFinite(m.at) && !HELPER.test(m.id.split('/')[1] ?? ''))
     .sort((a, b) => a.at - b.at);
@@ -235,12 +240,13 @@ export function parseHub(body: string): RawItem[] {
     const family = shared.toLowerCase();
     const tags = Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === 'string') : [];
     const label = spaced(plainModel(name)) || name;
+    const size = label.toLowerCase();
     // the same size again is another format, however late; another size within
     // a week is the same release
-    const g = groups.find((x) => x.labels.has(label.toLowerCase()) || (x.family === family && m.at - x.first <= 7 * 86400));
+    const g = groups.find((x) => x.labels.has(size) || (x.family === family && m.at - x.first <= 7 * 86400));
     if (g) {
       g.names.push(name);
-      g.labels.add(label.toLowerCase());
+      g.labels.add(size);
       continue;
     }
     groups.push({
@@ -248,7 +254,7 @@ export function parseHub(body: string): RawItem[] {
       shared: spaced(shared),
       first: m.at,
       names: [name],
-      labels: new Set([label.toLowerCase()]),
+      labels: new Set([size]),
       label,
       url: `https://huggingface.co/${m.id}`,
       task: TASKS[String(m.pipeline_tag)] ?? 'Model',
@@ -262,7 +268,7 @@ export function parseHub(body: string): RawItem[] {
     const also = others > 0 ? ` ${others + 1} versions uploaded, including ${g.names.filter((n) => n !== main).sort((a, b) => a.length - b.length)[0]}.` : '';
     return {
       // the plainest name is the main repository
-      url: g.url.replace(/[^/]+$/, main),
+      url: g.url.slice(0, g.url.lastIndexOf('/') + 1) + main,
       // several sizes are announced under the name they share
       title: `${g.labels.size > 1 ? g.shared : g.label} weights on Hugging Face`,
       summary: `${g.task} with downloadable weights. ${license}.${also}`,

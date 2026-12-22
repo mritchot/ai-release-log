@@ -106,6 +106,14 @@ test('Hugging Face: variants of a release become one entry', () => {
   assert.match(items[1].summary, /Custom license/);
 });
 
+test('Hugging Face: 20,000 models, or an id of 100,000 characters, are read in under a second', () => {
+  const m = (id) => ({ id, createdAt: '2026-12-01T00:00:00Z' });
+  const began = performance.now();
+  assert.equal(parseHub(JSON.stringify(Array.from({ length: 20_000 }, (_, i) => m(`Org/a${i}x`)))).length, 2000);
+  assert.deepEqual(parseHub(JSON.stringify([m(`${'a'.repeat(100_000)}/New`), m('Org/New')])).map((i) => i.url), ['https://huggingface.co/Org/New']);
+  assert.ok(performance.now() - began < 1000);
+});
+
 test('fifty model names of 20,000 characters, one stage mark after another, lose their marks in under a second', () => {
   const name = `x${'-it'.repeat(6666)}`;
   const began = performance.now();
