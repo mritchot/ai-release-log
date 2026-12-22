@@ -1,7 +1,7 @@
 /** Visit counts, the alert for broken sources and the weekly report. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, trafficData, underLimit, visitorCode } from '../src/stats.ts';
+import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, trafficData, underLimit } from '../src/stats.ts';
 import { weeklyReport } from '../src/digest.ts';
 import { LABS } from '../src/labs.ts';
 import { countryName } from '../src/util.ts';
@@ -315,25 +315,6 @@ test('traffic: each visitor counts once a day under the site they came from, wha
   });
   // the same visitors the headline counts
   assert.equal((await statsData(env.DB, NOW)).month, 2);
-});
-
-test('a day stored with one row per address and user agent keeps its largest counts, named as not checked', async () => {
-  const env = database();
-  const day = Date.parse('2026-12-16T00:00:00Z') / 1000;
-  const feedly = (n) => `Feedly/1.0 (+http://www.feedly.com/fetcher.html; ${n} subscribers)`;
-  // such a row carries the hashed code of its address and user agent
-  const hashed = async (ts, ip, ua, n) =>
-    env.DB.prepare("INSERT INTO views (ts, day, kind, path, visitor, browser, subscribers) VALUES (?1, '2026-12-16', 'feed', '/feed.xml', ?2, ?3, ?4)")
-      .bind(ts, await visitorCode('salt', '2026-12-16', ip, ua), readerOf(ua), n)
-      .run();
-  await hashed(day + 600, '203.0.113.30', feedly(120), 120);
-  await hashed(day + 4000, '203.0.113.31', feedly(121), 121);
-  await hashed(day + 700, '198.51.100.7', 'Mozilla/5.0 (compatible; Inoreader/1.0; 40 subscribers; )', 40);
-  // later that day counts are kept by the hour
-  await record(env.DB, 'salt', { ts: day + 7300, kind: 'feed', path: '/feed.xml', referrer: null, browser: 'Feedly', country: null, subscribers: 119 }, '203.0.113.30', feedly(119));
-  // three hours with a count would count Feedly once; its largest count stands
-  const { subscribers } = await statsData(env.DB, NOW);
-  assert.deepEqual(subscribers.apps, [{ name: 'Feedly', n: 121 }, { name: 'Inoreader', n: 40 }]);
 });
 
 test('a checked service seen only from unlisted addresses is named, until a listed address reports a count', async () => {

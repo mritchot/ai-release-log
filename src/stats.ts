@@ -367,7 +367,7 @@ export function parseHit(body: string): Pick<Visit, 'kind' | 'path' | 'referrer'
  *  visitors of one address have codes that start alike. The day rotates both
  *  every 24 hours, so a code cannot be followed across days or turned back
  *  into an address. */
-export async function visitorCode(secret: string, day: string, ip: string, ua: string): Promise<string> {
+async function visitorCode(secret: string, day: string, ip: string, ua: string): Promise<string> {
   const half = async (from: string): Promise<string> => {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${secret}|${day}|${from}`));
     return [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -396,9 +396,7 @@ export async function underLimit(limiter: RateLimit | undefined, ip: string): Pr
 
 /** The visitor code of a feed service's count: the hour of the day, the
  *  count and the service, as in "13h 120 Feedly". It names no person, so it
- *  is not hashed, and its spaces tell it from the hashed codes that stored
- *  one row per address and user agent a day before counts were kept by the
- *  hour. */
+ *  is not hashed. */
 const countCode = (ts: number, count: number, service: string): string => `${Math.floor((ts % DAY) / 3600)}h ${count} ${service}`;
 
 /** Visits stored in a UTC day at most, all kinds together. */
@@ -556,12 +554,10 @@ const VISITORS =
   "SELECT day, count(DISTINCT visitor) AS n FROM v WHERE day || '|' || visitor NOT IN (SELECT k FROM b) GROUP BY day";
 
 /** Each count a feed service reported on each feed from ?1 to ?2 (one UTC
- *  day): `hours`, a bit for each hour of the day it was reported in, and
- *  `hashed`, 1 when a row of it carries a hashed visitor code, stored when a
- *  service's count took one row per address and user agent a day. The
- *  bounds on `ts` let the (kind, ts) index read that day's rows alone. */
+ *  day), with `hours`, a bit for each hour of the day it was reported in.
+ *  The bounds on `ts` let the (kind, ts) index read that day's rows alone. */
 const SERVICE_COUNTS =
-  "SELECT browser, path, subscribers AS n, sum(DISTINCT 1 << ((ts - ?1) / 3600)) AS hours, max(instr(visitor, ' ') = 0) AS hashed " +
+  "SELECT browser, path, subscribers AS n, sum(DISTINCT 1 << ((ts - ?1) / 3600)) AS hours " +
   "FROM views WHERE kind = 'feed' AND ts >= ?1 AND ts < ?2 AND subscribers IS NOT NULL GROUP BY browser, path, subscribers";
 
 /** Readers without a count on each feed from ?1 to ?2, each once. */
@@ -598,11 +594,7 @@ interface Figure {
  *  the winning count raises the figure, which is one hour when the real
  *  count changes every hour; a lower one sent in more hours lowers it. On a
  *  filtered feed the service does not read, four requests in four hours set
- *  that feed's figure.
- *
- *  Hashed rows are one per address and user agent, so their hours count
- *  addresses, not polls. A service and feed with any such row keeps its
- *  largest count, the rule those rows were stored under. */
+ *  that feed's figure. */
 function serviceFigures(rows: readonly Row[]): Figure[] {
   const groups = new Map<string, Row[]>();
   for (const r of rows) {
@@ -614,8 +606,7 @@ function serviceFigures(rows: readonly Row[]): Figure[] {
   return [...groups.values()].map((list) => {
     const browser = String(list[0]?.browser);
     const path = String(list[0]?.path);
-    const hashed = list.some((r) => Number(r.hashed) === 1);
-    if (hashed || SERVICES.get(browser)) return { browser, path, n: list.reduce((n, r) => Math.max(n, Number(r.n)), 0) };
+    if (SERVICES.get(browser)) return { browser, path, n: list.reduce((n, r) => Math.max(n, Number(r.n)), 0) };
     // the threshold is on every hour with a count, not the winning count's
     if (hoursIn(list.reduce((mask, r) => mask | Number(r.hours), 0)) < MIN_HOURS) return { browser, path, n: 1 };
     let best = { n: 0, hours: -1 };
