@@ -1,6 +1,6 @@
 /** Sends a message through Cloudflare's Email Routing: plain text, with an
- *  HTML part when the mail has one. Without a recipient, or in local
- *  development, it prints the text instead. */
+ *  HTML part when the mail has one. Without a recipient or the mail binding,
+ *  or in local development, it prints the text instead. */
 import { EmailMessage } from 'cloudflare:email';
 import type { Env } from './env.ts';
 import type { Mail } from './stats.ts';
@@ -18,7 +18,8 @@ const part = (type: string, body: string): string[] => [`Content-Type: text/${ty
 export async function send(env: Env, mail: Mail, now: Date): Promise<void> {
   const to = env.ALERT_TO;
   if (!to || !env.EMAIL || env.DEV === '1') {
-    console.log(`mail not sent (${to ? 'DEV' : 'ALERT_TO unset'}):\n${mail.subject}\n\n${mail.text}`);
+    const reason = !to ? 'ALERT_TO unset' : !env.EMAIL ? 'EMAIL unset' : 'DEV';
+    console.log(`mail not sent (${reason}):\n${mail.subject}\n\n${mail.text}`);
     return;
   }
   const domain = env.EMAIL_FROM.split('@')[1] ?? 'localhost';

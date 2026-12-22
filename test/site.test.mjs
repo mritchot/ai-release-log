@@ -11,6 +11,7 @@ const { FAMILIES, PRODUCTS } = await import('../src/families.ts');
 const { SOURCES } = await import('../src/labs.ts');
 const { record, statsData } = await import('../src/stats.ts');
 const { weeklyReport } = await import('../src/digest.ts');
+const { send } = await import('../src/email.ts');
 
 const site = new Site({}, { DB: database().DB, SITE_URL: 'https://aireleaselog.com' });
 const get = (path) => site.fetch(new Request(`https://aireleaselog.com${path}`));
@@ -69,6 +70,15 @@ test('the daily run prunes first, and a failed mail skips nothing after it', asy
   assert.equal(db.rows('SELECT count(*) AS n FROM views')[0].n, 0, 'old visits are pruned');
   assert.equal(errors.mock.callCount(), 1);
   assert.equal(errors.mock.calls[0].arguments[0], 'daily alert');
+});
+
+test('a mail that is not sent is printed with the setting that stopped it', async (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  const EMAIL = { send: () => assert.fail('sent') };
+  for (const [reason, env] of [['ALERT_TO unset', { EMAIL }], ['EMAIL unset', { ALERT_TO: 'author@x.test' }], ['DEV', { ALERT_TO: 'author@x.test', EMAIL, DEV: '1' }]]) {
+    await send({ EMAIL_FROM: 'alerts@aireleaselog.com', ...env }, { subject: 'S', text: 'T' }, new Date(0));
+    assert.equal(log.mock.calls.at(-1)?.arguments[0], `mail not sent (${reason}):\nS\n\nT`);
+  }
 });
 
 test('a source that stops is named in one daily alert, however many seconds late each run starts', async (t) => {
