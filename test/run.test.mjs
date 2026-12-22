@@ -170,18 +170,42 @@ test('a page that fails once is read again for its summary and date', async () =
   assert.deepEqual(env.rows('SELECT summary, published FROM entries'), [{ summary: 'Our model.', published: Date.UTC(2026, 11, 12, 9) / 1000 }]);
 });
 
-/** Answers like a server that sends an ETag, and 304 to a request that names it. */
+/** Answers like a server that sends an ETag and a date, and 304 to a request that has both. */
 function tagged(pages) {
   const asked = [];
   globalThis.fetch = async (url, init) => {
     if (pages[url] === undefined) return new Response('', { status: 404 });
-    const etag = `"${pages[url].length}"`;
-    const same = init.headers['if-none-match'] === etag;
+    const sent = { etag: `"${pages[url].length}"`, 'last-modified': 'Wed, 16 Dec 2026 12:00:00 GMT' };
+    const same = init.headers['if-none-match'] === sent.etag && init.headers['if-modified-since'] === sent['last-modified'];
     asked.push([url, same ? 304 : 200]);
-    return new Response(same ? null : pages[url], { status: same ? 304 : 200, headers: { etag } });
+    return new Response(same ? null : pages[url], { status: same ? 304 : 200, headers: sent });
   };
   return asked;
 }
+
+test('a list that has not changed answers 304, which is a good read and changes no row', async () => {
+  const env = database();
+  const asked = tagged({ [OPENAI]: feed([['Introducing GPT-9', 'https://openai.com/index/gpt-9', 'Product']]) });
+  await collectAll(env, NOW, Infinity);
+  const rows = env.rows('SELECT * FROM entries');
+  await collectAll(env, NOW + 3600, Infinity);
+  assert.deepEqual(asked, [[OPENAI, 200], [OPENAI, 304]]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(env.rows('SELECT * FROM entries'), rows);
+  assert.deepEqual(env.rows("SELECT checked, ok, last_ok, error, items FROM source_state WHERE source = 'openai-news'"), [{ checked: NOW + 3600, ok: 1, last_ok: NOW + 3600, error: null, items: 1 }]);
+});
+
+test('a list with an announcement dated ahead is read again in full until that day', async () => {
+  const env = database();
+  const asked = tagged({ [OPENAI]: feed([['Introducing GPT-9', 'https://openai.com/index/gpt-9', 'Product']]).replace('16 Dec', '19 Dec') });
+  const counts = [];
+  for (const hours of [0, 1, 48, 49]) {
+    await collectAll(env, NOW + hours * 3600, Infinity);
+    counts.push(env.rows('SELECT count(*) AS n FROM entries')[0].n);
+  }
+  assert.deepEqual(asked.map(([, status]) => status), [200, 200, 200, 304]);
+  assert.deepEqual(counts, [0, 0, 1, 1]);
+});
 
 test('a list that changes behind an unchanged index is read again', async () => {
   const env = database();
