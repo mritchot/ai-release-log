@@ -34,6 +34,10 @@ function releases(lab: string, org: string, { own, not, long, name }: Rules = {}
   return { ...source, ...(name ? { name } : {}), ...(long ? { url: source.url.replace('limit=40', 'limit=150') } : {}) };
 }
 
+/** The older models of the Keye team. They are on both of its accounts, on the
+ *  organization's with the date of a move in November 2026. */
+const OLD_KEYE = /^(?:keye vl (?:2\.0 30b|1 5|8b|671b)|videotemp o3|thyme (?:rl|sft))/;
+
 export const HUBS: readonly Source[] = [
   // on the Artificial Analysis leaderboard
   releases('ai21-labs', 'ai21labs', { own: /jamba/, not: /\btiny\b/ }),
@@ -51,9 +55,8 @@ export const HUBS: readonly Source[] = [
   releases('joy-future-academy', 'jdopensource', { own: /^joyai/ }),
   releases('kt', 'K-intelligence'),
   releases('kuaishou', 'Kwaipilot', { name: 'KAT coding weights on Hugging Face' }),
-  // the organization was renamed in November 2026, and its older models
-  // carry the date of the move
-  releases('kuaishou', 'Kling-Keye', { own: /^keye/, not: /^keye vl (?:2\.0 30b|1 5|8b|671b)/, name: 'Keye weights on Hugging Face' }),
+  releases('kuaishou', 'Kling-Keye', { not: OLD_KEYE, name: 'Keye weights on Hugging Face' }),
+  releases('kuaishou', 'Kling-Keye-Official', { not: OLD_KEYE, name: 'Kling-Keye-Official weights on Hugging Face' }),
   releases('kuaishou', 'KlingTeam', { name: 'Kling research weights on Hugging Face' }),
   releases('lg-ai-research', 'LGAI-EXAONE'),
   releases('liquid-ai', 'LiquidAI', { not: /\b(?:router|linter|spellchecker|diffusion|codec|encoder 230m gguf)\b/, long: true }),

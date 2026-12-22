@@ -58,6 +58,21 @@ test('OpenAI release notes: the weekly lists of app fixes are left out', () => {
   assert.equal(firstSentence('Use GPT-6.1 in v1. Then stop.'), 'Use GPT-6.1 in v1');
 });
 
+test('Keye: both accounts are read, without the older models that are on each', () => {
+  const names = ['Keye-VL-8B-Preview', 'Thyme-SFT', 'Thyme-RL', 'Keye-VL-1_5-8B', 'Keye-VL-671B-A37B', 'VideoTemp-o3', 'Keye-VL-2.0-30B-A3B', 'Keye-VL-2.0-30B-A3B-GGUF', 'VideoRover', 'Keye-VL-3-8B'];
+  const kept = (org) => {
+    const s = SOURCES.find((x) => x.page === `https://huggingface.co/${org}`);
+    const models = names.map((name, i) => ({ id: `${org}/${name}`, createdAt: new Date((NOW - (names.length - i) * 9 * 86400) * 1000) }));
+    return accept(s.parse(JSON.stringify(models), s), s, NOW).map((i) => i.url);
+  };
+  assert.deepEqual(['Kling-Keye', 'Kling-Keye-Official'].flatMap(kept), [
+    'https://huggingface.co/Kling-Keye/VideoRover',
+    'https://huggingface.co/Kling-Keye/Keye-VL-3-8B',
+    'https://huggingface.co/Kling-Keye-Official/VideoRover',
+    'https://huggingface.co/Kling-Keye-Official/Keye-VL-3-8B',
+  ]);
+});
+
 test('Markdown changelogs', () => {
   const g = googleChangelog('## December 16, 2026 {#12-16}\n\n* **Gemini Live 1**: Released.\n* Plain item. Rest.\n', { url: 'https://aistudio.google.com/docs/changelog.md' });
   assert.deepEqual(g.map((i) => [i.title, i.url]), [['Gemini Live 1', 'https://aistudio.google.com/docs/changelog#12-16'], ['Plain item', 'https://aistudio.google.com/docs/changelog#12-16']]);
