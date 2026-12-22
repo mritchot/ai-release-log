@@ -257,6 +257,7 @@ export function parseHub(body: string): RawItem[] {
     const shared = familyOf(name);
     const family = shared.toLowerCase();
     const tags = Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === 'string') : [];
+    const license = tags.find((t) => t.startsWith('license:') && t !== 'license:unknown')?.slice(8) ?? '';
     const label = spaced(plainModel(name)) || name;
     const size = label.toLowerCase();
     // the same size again is another format, however late; another size within
@@ -265,6 +266,7 @@ export function parseHub(body: string): RawItem[] {
     if (g) {
       g.names.push(name);
       g.labels.add(size);
+      g.license ||= license;
       continue;
     }
     groups.push({
@@ -276,11 +278,12 @@ export function parseHub(body: string): RawItem[] {
       label,
       url: `https://huggingface.co/${m.id}`,
       task: TASKS[String(m.pipeline_tag)] ?? 'Model',
-      license: tags.find((t) => t.startsWith('license:'))?.slice(8) ?? '',
+      license,
     });
   }
   return groups.map((g) => {
-    const license = g.license && !['other', 'unknown'].includes(g.license) ? `${licenseName(g.license)} license` : 'Custom license';
+    // a release that names no license gets no sentence about one
+    const license = g.license ? ` ${g.license === 'other' ? 'Custom' : licenseName(g.license)} license.` : '';
     const main = [...g.names].sort((a, b) => a.length - b.length)[0] ?? '';
     const others = g.names.length - 1;
     const also = others > 0 ? ` ${others + 1} versions uploaded, including ${g.names.filter((n) => n !== main).sort((a, b) => a.length - b.length)[0]}.` : '';
@@ -289,7 +292,7 @@ export function parseHub(body: string): RawItem[] {
       url: g.url.slice(0, g.url.lastIndexOf('/') + 1) + main,
       // several sizes are announced under the name they share
       title: `${g.labels.size > 1 ? g.shared : g.label} weights on Hugging Face`,
-      summary: `${g.task} with downloadable weights. ${license}.${also}`,
+      summary: `${g.task} with downloadable weights.${license}${also}`,
       published: g.first,
       hasTime: true,
       tags: ['open weights'],

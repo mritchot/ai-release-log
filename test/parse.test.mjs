@@ -106,6 +106,14 @@ test('Hugging Face: variants of a release become one entry', () => {
   assert.match(items[1].summary, /Custom license/);
 });
 
+test('Hugging Face: the license is the first one a release names, if it names one', () => {
+  const summary = (...tags) => parseHub(JSON.stringify(tags.map((t, i) => ({ id: `Org/New${['', '-FP8', '-GGUF'][i]}`, createdAt: `2026-12-0${i + 1}T00:00:00Z`, tags: t }))))[0].summary;
+  assert.equal(summary([]), 'Model with downloadable weights.');
+  assert.equal(summary(['license:unknown']), 'Model with downloadable weights.');
+  assert.equal(summary(['license:other']), 'Model with downloadable weights. Custom license.');
+  assert.equal(summary([], ['license:mit'], ['license:other']), 'Model with downloadable weights. MIT license. 3 versions uploaded, including New-FP8.');
+});
+
 test('Hugging Face: 20,000 models, or an id of 100,000 characters, are read in under a second', () => {
   const m = (id) => ({ id, createdAt: '2026-12-01T00:00:00Z' });
   const began = performance.now();
