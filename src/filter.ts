@@ -435,6 +435,8 @@ export function resolve(entries: readonly Entry[]): Entry[] {
   }
   const drop = new Set<string>();
   const change = new Map<string, Partial<Entry>>();
+  // of the entries merged into one, the one collected first
+  const earliest = new Map<string, Entry>();
   for (const list of byLab.values()) {
     const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
     const models = list.filter((e) => !HUB.test(e.title)).map((e) => ({ e, text: key(e.title), about: subject(e.title) }));
@@ -483,10 +485,10 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       // a model release outranks the type a second source gives it
       const type = stay.type === 'model' || go.type === 'model' ? 'model' : stay.type;
       // subscribers already have whichever came first, so its id goes on
-      const first = [stay, go].sort((a, b) => a.seen - b.seen || (a.id < b.id ? -1 : 1))[0] ?? stay;
-      const feedId = change.get(first.id)?.feedId ?? first.id;
+      const first = [stay, go].map((x) => earliest.get(x.id) ?? x).sort((a, b) => a.seen - b.seen || (a.id < b.id ? -1 : 1))[0] ?? stay;
+      earliest.set(stay.id, first);
       const both = (k: 'models' | 'products'): string[] => [...new Set([...stay[k], ...(change.get(stay.id)?.[k] ?? []), ...go[k]])];
-      change.set(stay.id, { ...change.get(stay.id), feedId, type, models: both('models'), products: both('products'), stage: stay.stage ?? go.stage, weights: change.get(go.id)?.weights ?? change.get(stay.id)?.weights ?? stay.weights ?? go.weights });
+      change.set(stay.id, { ...change.get(stay.id), feedId: first.id, type, models: both('models'), products: both('products'), stage: stay.stage ?? go.stage, weights: change.get(go.id)?.weights ?? change.get(stay.id)?.weights ?? stay.weights ?? go.weights });
       if (stay !== twin) kept[kept.indexOf(twin)] = stay;
     }
   }

@@ -107,6 +107,10 @@ test('a merged announcement keeps the feed id it was first sent with', () => {
   assert.equal(guid([line]), 'line');
   assert.equal(guid([post, line]), 'line');
   assert.equal(resolve([post, line])[0].title, 'Introducing GPT-8 Sol');
+  // a third source, collected between the two, does not take its place
+  const note = entry({ id: 'note', source: 'openai-release-notes', type: 'model', title: 'GPT-8 Sol', published: NOW - 1200, seen: NOW - 500 });
+  assert.equal(guid([line, note]), 'line');
+  assert.equal(guid([post, line, note]), 'line');
 });
 
 test('a feed holds 14 days, at least 60 items, and what was found late', () => {
