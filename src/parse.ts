@@ -203,6 +203,9 @@ const SIZE = /[-_.](?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?=$|[-_.])/gi;
 /** Separators left at the end, read from the first of them. */
 const TRAILING = /(?<![-_.])[-_.]+$/;
 
+/** Whether a repository's name marks another format of a model. */
+export const isFormat = (name: string): boolean => name.search(FORMAT) >= 0;
+
 /** A repository's name without the marks of one of its versions. */
 function plainModel(name: string): string {
   const out = name.replace(/(?<=\d)(?<!q\d)_(?=\d(?:$|[-_]))/g, '.').replace(FORMAT, '').replace(STAGES, '');

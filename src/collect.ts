@@ -2,9 +2,9 @@ import { classify } from './classify.ts';
 import type { Env } from './env.ts';
 import { SOURCES } from './labs.ts';
 import { USER_AGENT } from './site.ts';
-import { familyOf, MAX_ITEMS, MAX_URL, parseDescription, parsePublished } from './parse.ts';
+import { familyOf, isFormat, MAX_ITEMS, MAX_URL, parseDescription, parsePublished } from './parse.ts';
 import type { Entry, RawItem, Source, SourceState } from './types.ts';
-import { cut, hash } from './util.ts';
+import { cut, hash, isoDay } from './util.ts';
 
 /** Sent with every request, so a lab can see what reads its site. */
 const TIMEOUT_MS = 25_000;
@@ -43,6 +43,7 @@ export function canonical(url: string): string {
 
 /** The address, or the source's own key when several items share one. */
 export const identity = (item: RawItem, source: Pick<Source, 'id'>): string => (item.key ? `${source.id}|${item.key}` : canonical(item.url));
+const idOf = (item: RawItem, source: Pick<Source, 'id' | 'lab'>): string => `${source.lab}-${hash(identity(item, source))}`;
 
 /** Whether an address is on one of the source's hosts, or below one. */
 export function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
@@ -88,7 +89,7 @@ export function toEntry(raw: RawItem, source: Source, now: number, lastOk: numbe
     published = now - lastOk < 2 * 3600 ? now : Math.max(published, lastOk);
   }
   return {
-    id: `${source.lab}-${hash(identity(item, source))}`,
+    id: idOf(item, source),
     lab: source.lab,
     source: source.id,
     url: item.url,
@@ -109,17 +110,29 @@ export function toEntry(raw: RawItem, source: Source, now: number, lastOk: numbe
 
 /** A model list shows only the newest uploads. When the first upload of a
  *  release leaves it, or a release gains another format, the rest looks like a
- *  new release. This leaves those out. */
-export function newUploads(entries: readonly Entry[], items: readonly RawItem[], stored: readonly { id: string; title: string }[], lastOk: number): Entry[] {
+ *  new release. This leaves those out. A repository older than the last read
+ *  may have been private until now, so its age alone does not make it one of
+ *  the rest. `listed` has the id of every release on the list. */
+export function newUploads(entries: readonly Entry[], items: readonly RawItem[], stored: readonly { id: string; title: string }[], lastOk: number, listed: ReadonlySet<string>): Entry[] {
   const known = new Set(stored.map((r) => r.id));
-  const label = (title: string): string => title.replace(/ weights on Hugging Face$/, '').toLowerCase();
-  const family = (title: string): string => familyOf(label(title).replace(/ /g, '-'));
-  const labels = new Set(stored.map((r) => label(r.title)));
-  const families = new Set(stored.map((r) => family(r.title)));
+  const label = (title: string): string => title.replace(/ weights on Hugging Face$/, '').toLowerCase().replace(/ /g, '-');
+  const gone = new Set(stored.filter((r) => !listed.has(r.id)).map((r) => label(r.title)));
   return entries.filter((e, i) => {
     if (known.has(e.id)) return true;
-    const uploaded = items[i]?.published ?? 0;
-    return !labels.has(label(e.title)) && !(uploaded <= lastOk && families.has(family(e.title)));
+    // a release that is still on the list already holds its later formats, so
+    // the same title there is another release
+    if (gone.has(label(e.title))) return false;
+    const { published = 0, key = '' } = items[i] ?? {};
+    if (published > lastOk) return true;
+    // several sizes were stored under the name they share, so a late format of
+    // one is known only by that name
+    if (isFormat(e.url.slice(e.url.lastIndexOf('/') + 1)) && gone.has(familyOf(label(e.title)))) return false;
+    // sizes within a week are one release, stored under the day of the first
+    for (let d = -7; d <= 7; d += 1) {
+      const id = idOf({ ...e, key: key.slice(0, -10) + isoDay(published + d * 86400) }, { id: e.source, lab: e.lab });
+      if (known.has(id) && !listed.has(id)) return false;
+    }
+    return true;
   });
 }
 
@@ -268,7 +281,7 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   let entries = items.map((i) => toEntry(i, source, now, lastOk));
   if (lastOk !== null && items.some((i) => i.key)) {
     const { results } = await env.DB.prepare('SELECT id, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; title: string; published: number }>();
-    entries = source.dateFirstSeen ? newUploads(entries, items, results, lastOk) : reworded(entries, results);
+    entries = source.dateFirstSeen ? newUploads(entries, items, results, lastOk, new Set(parsed.map((i) => idOf(i, source)))) : reworded(entries, results);
   }
 
   // an address that two sources share belongs to the one listed first

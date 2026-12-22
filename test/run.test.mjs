@@ -34,6 +34,45 @@ test('a release keeps its row when its first upload leaves the list', async () =
   ]);
 });
 
+test('a new size of a known model appears, though its repository is older than the last check', async () => {
+  const env = database();
+  serve({ [HUB]: [upload('Ling-9-35B', '11-20')] });
+  await collectAll(env, NOW, Infinity);
+  serve({ [HUB]: [upload('Ling-9-400B-FP8', '12-16'), upload('Ling-9-35B', '11-20')] });
+  await collectAll(env, NOW + 900, Infinity);
+  assert.deepEqual(env.rows('SELECT title, published FROM entries ORDER BY published'), [
+    { title: 'Ling 9 35B weights on Hugging Face', published: Date.UTC(2026, 10, 20) / 1000 },
+    { title: 'Ling 9 400B weights on Hugging Face', published: NOW + 900 },
+  ]);
+});
+
+test('two new sizes appear at once, though a release on the list has the name they share', async () => {
+  const env = database();
+  const first = [upload('Ling-9-70B', '11-20'), upload('Ling-9-35B', '11-20')];
+  serve({ [HUB]: first });
+  await collectAll(env, NOW, Infinity);
+  serve({ [HUB]: [upload('Ling-9-400B', '12-16'), upload('Ling-9-2B', '12-16'), ...first] });
+  await collectAll(env, NOW + 3600, Infinity);
+  assert.deepEqual(env.rows('SELECT title, url, published FROM entries ORDER BY published'), [
+    { title: 'Ling 9 weights on Hugging Face', url: 'https://huggingface.co/inclusionAI/Ling-9-70B', published: Date.UTC(2026, 10, 20) / 1000 },
+    { title: 'Ling 9 weights on Hugging Face', url: 'https://huggingface.co/inclusionAI/Ling-9-2B', published: NOW + 3600 },
+  ]);
+});
+
+test('the rest of a release stays out when its first uploads leave the list, however late they went public', async () => {
+  const env = database();
+  const ring = upload('Ring-9-mini', '12-10');
+  const lists = [[ring], [ring, upload('Ling-9-70B', '12-03'), upload('Ling-9-35B', '12-01')], [ring, upload('Ling-9-70B', '12-03')], [upload('Ling-9-35B-GGUF', '12-16'), ring]];
+  for (const [i, list] of lists.entries()) {
+    serve({ [HUB]: list });
+    await collectAll(env, NOW + i * 900, Infinity);
+  }
+  assert.deepEqual(env.rows('SELECT title, published FROM entries ORDER BY published'), [
+    { title: 'Ring 9 mini weights on Hugging Face', published: Date.UTC(2026, 11, 10) / 1000 },
+    { title: 'Ling 9 weights on Hugging Face', published: NOW + 900 },
+  ]);
+});
+
 const feed = (items) => `<rss>${items.map(([title, url, tag]) => `<item><title>${title}</title><link>${url}</link><pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate>${tag ? `<category>${tag}</category>` : ''}</item>`).join('')}</rss>`;
 const OPENAI = 'https://openai.com/news/rss.xml';
 
