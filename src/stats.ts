@@ -362,12 +362,17 @@ export function parseHit(body: string): Pick<Visit, 'kind' | 'path' | 'referrer'
   return filtered === null ? { kind: 'page', path, referrer: params.get('r') || null } : { kind: 'filter', path, referrer: null };
 }
 
-/** Sixteen hex characters of SHA-256 over the secret, the UTC day, the
- *  address and the user agent. The day rotates it every 24 hours, so a code
- *  cannot be followed across days or turned back into an address. */
+/** Sixteen hex characters of SHA-256 over the secret, the UTC day and the
+ *  client's address, then sixteen that also take in the user agent. So the
+ *  visitors of one address have codes that start alike. The day rotates both
+ *  every 24 hours, so a code cannot be followed across days or turned back
+ *  into an address. */
 export async function visitorCode(secret: string, day: string, ip: string, ua: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${secret}|${day}|${ip}|${ua}`));
-  return [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const half = async (from: string): Promise<string> => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${secret}|${day}|${from}`));
+    return [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  };
+  return (await half(clientKey(ip))) + (await half(`${ip}|${ua}`));
 }
 
 /** The client a rate limit counts: the IPv4 address, or the /64 network of
@@ -410,11 +415,24 @@ const STORED =
   '(SELECT id FROM views WHERE kind = k.column1 AND ts >= ?9 ORDER BY ts LIMIT 1) AS first ' +
   "FROM (VALUES ('page'), ('filter'), ('open'), ('feed')) AS k))";
 
+/** Visitors of one address, or of one IPv6 /64, that count in a UTC day. */
+const MAX_VISITORS = 10;
+
+/** Whether the visitor ?5 already counted today, or its address has fewer
+ *  than MAX_VISITORS that did. It steps from one code of the address to the
+ *  next, so the visits of each are not read. A feed service's code has no
+ *  address in it, and is never held back. */
+const ROOM =
+  '(EXISTS (SELECT 1 FROM views WHERE visitor = ?5) OR (WITH RECURSIVE c (code, n) AS (' +
+  "SELECT min(visitor), 1 FROM views WHERE visitor >= substr(?5, 1, 16) AND visitor < substr(?5, 1, 16) || 'g' UNION ALL " +
+  "SELECT (SELECT min(visitor) FROM views WHERE visitor > c.code AND visitor < substr(?5, 1, 16) || 'g'), n + 1 " +
+  `FROM c WHERE c.code IS NOT NULL AND n < ${MAX_VISITORS}) SELECT count(code) FROM c) < ${MAX_VISITORS})`;
+
 /** Stores a visit unless the same visitor already counted for that path
- *  today, or the day has all the visits it can hold. A feed service's count
- *  is stored once an hour for each count it reports, whatever address or user
- *  agent sends it, so its rows say in which hours of the day each count was
- *  reported. */
+ *  today, its address has all the visitors it can add, or the day has all the
+ *  visits it can hold. A feed service's count is stored once an hour for each
+ *  count it reports, whatever address or user agent sends it, so its rows say
+ *  in which hours of the day each count was reported. */
 export async function record(db: D1Database, secret: string, v: Visit, ip: string, ua: string): Promise<void> {
   const day = isoDay(v.ts);
   const count = v.subscribers ?? null;
@@ -424,7 +442,7 @@ export async function record(db: D1Database, secret: string, v: Visit, ip: strin
     db
       .prepare(
         'INSERT INTO views (ts, day, kind, path, visitor, referrer, browser, country, subscribers) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10 ' +
-          `WHERE NOT ${COUNTED} AND ${STORED} < ${MAX_VISITS}`,
+          `WHERE NOT ${COUNTED} AND ${STORED} < ${MAX_VISITS} AND ${ROOM}`,
       )
       .bind(...values, count),
     db.prepare(`SELECT 1 WHERE NOT ${COUNTED} AND ${STORED} >= ${MAX_VISITS}`).bind(...values),

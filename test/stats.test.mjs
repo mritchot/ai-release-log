@@ -98,6 +98,32 @@ test('a visitor counts once a day for each page, and the report adds them up', a
   assert.match(plan, /SEARCH views USING COVERING INDEX views_dedup \(visitor=\? AND kind=\? AND path=\? AND ts>\?\)/);
 });
 
+test('one address, or one IPv6 /64, adds ten visitors a day at most, whatever user agents it sends', async () => {
+  const env = database();
+  const statements = [];
+  const DB = { prepare: (sql) => (statements.push(sql), env.DB.prepare(sql)), batch: env.DB.batch };
+  const visit = async (ip, ua, more = {}) => {
+    const before = env.rows('SELECT count(*) AS n FROM views')[0].n;
+    await record(DB, 'salt', { ts: NOW, kind: 'page', path: '/', referrer: null, browser: 'Firefox', country: null, ...more }, ip, ua);
+    return env.rows('SELECT count(*) AS n FROM views')[0].n - before;
+  };
+  for (const address of [() => '203.0.113.7', (i) => `2001:db8:1:2::${i + 1}`]) {
+    const stored = [];
+    for (let i = 0; i < 15; i += 1) stored.push(await visit(address(i), `UA ${i}`, { kind: i % 2 ? 'feed' : 'page' }));
+    assert.deepEqual(stored, Array.from({ length: 15 }, (_, i) => (i < 10 ? 1 : 0)));
+  }
+  // the ten go on counting on other pages, and an eleventh does not start
+  assert.deepEqual([await visit('203.0.113.7', 'UA 4', { path: '/labs/' }), await visit('203.0.113.7', 'UA 11', { path: '/labs/' })], [1, 0]);
+  // another address, the next day and a feed service's count have their own
+  assert.equal(await visit('203.0.113.8', 'UA 11'), 1);
+  assert.equal(await visit('203.0.113.7', 'UA 11', { ts: NOW + DAY }), 1);
+  assert.equal(await visit('203.0.113.7', 'UA 11', { kind: 'feed', browser: 'Feedly', subscribers: 12 }), 1);
+  // the codes of an address are stepped through in the index
+  const plan = [...new Set(statements)].flatMap((sql) => env.rows(`EXPLAIN QUERY PLAN ${sql}`).map((r) => r.detail)).join('\n');
+  assert.match(plan, /SEARCH views USING COVERING INDEX views_dedup \(visitor>\? AND visitor<\?\)/);
+  assert.doesNotMatch(plan, /SCAN views/);
+});
+
 test('a UTC day stores 20,000 visits of all kinds at most, and each one it refuses is logged', async (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
   const env = database();

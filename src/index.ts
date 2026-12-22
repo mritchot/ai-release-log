@@ -126,7 +126,7 @@ async function hit(request: Request, body: string, env: Env, url: URL): Promise<
   if (!report) return;
   const visit: Visit = { ts: Math.floor(Date.now() / 1000), kind: report.kind, path: report.path, referrer: referrerHost(report.referrer, url.hostname), browser: browserOf(ua, hints), country: countryOf(request) };
   const ip = request.headers.get('cf-connecting-ip') ?? '';
-  // each new user agent is a new row, so the rows one client adds are capped
+  // each new path is a new row, so the rows one client adds a minute are capped
   if (!(await underLimit(env.HIT_LIMIT, ip))) return;
   if (visit.kind === 'open' && !(await env.DB.prepare('SELECT 1 FROM entries WHERE id = ?1').bind(visit.path).first())) return;
   await record(env.DB, env.VISITOR_SALT, visit, ip, ua ?? '');
