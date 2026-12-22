@@ -3,7 +3,7 @@
   "name": "ai-release-log",
   "main": "src/index.ts",
   // Fonts, CSS, scripts and the favicon; the Worker answers every other path.
-  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "assets": { "directory": "./public" },
   "compatibility_date": "2026-07-08",
   // The site, its stats page (behind Cloudflare Access) and www, which
   // redirects to the site.
