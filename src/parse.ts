@@ -100,14 +100,17 @@ export function unquote(inner: string): string {
   }
 }
 
-/** Each JSON object in `text` that begins where `start` matches. Real pages
- *  are read less than once over; the budget ends the search in a broken one. */
-export function objects(text: string, start: RegExp): Record<string, unknown>[] {
+/** Each JSON object in `text` that begins where `start` matches; with `outer`,
+ *  without those inside one already read. Real pages are read less than once
+ *  over; the budget ends the search in a broken one. */
+export function objects(text: string, start: RegExp, outer = false): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   let budget = text.length * 5;
+  let next = 0;
   for (const m of text.matchAll(start)) {
     if (budget <= 0) break;
     const from = m.index ?? 0;
+    if (outer && from < next) continue;
     let depth = 0;
     let quoted = false;
     for (let i = from; i < text.length && budget > 0; i += 1, budget -= 1) {
@@ -124,6 +127,7 @@ export function objects(text: string, start: RegExp): Record<string, unknown>[] 
         if (depth === 0) {
           try {
             out.push(JSON.parse(text.slice(from, i + 1)) as Record<string, unknown>);
+            next = i + 1;
           } catch {
             // not an object on its own
           }

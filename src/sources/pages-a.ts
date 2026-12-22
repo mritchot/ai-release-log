@@ -1,6 +1,6 @@
 /** Labs whose news page has no feed, the best known first. Most pages hand
  *  their posts to the browser as JSON; the rest are read from the markup. */
-import { flight, item, MAX_ITEMS, present } from '../parse.ts';
+import { flight, item, MAX_ITEMS, objects, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
 import { isoDay, plain, plainMarkdown } from '../util.ts';
 import { arr, keyOf, rec, str, textAt } from './shared.ts';
@@ -10,45 +10,9 @@ type Fields = Parameters<typeof item>[0];
 
 // --- readers ---
 
-/** JSON objects that begin where `start` matches, without those inside one
- *  already read. The budget keeps a broken page as cheap as a good one. */
-function rows(text: string, start: RegExp): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = [];
-  let next = 0;
-  let budget = text.length * 3;
-  for (const m of text.matchAll(start)) {
-    const from = m.index ?? 0;
-    if (from < next) continue;
-    if (budget <= 0) break;
-    let depth = 0;
-    let quoted = false;
-    let i = from;
-    for (; i < text.length; i += 1) {
-      const c = text[i];
-      if (quoted) {
-        if (c === '\\') i += 1;
-        else if (c === '"') quoted = false;
-      } else if (c === '"') quoted = true;
-      else if (c === '{') depth += 1;
-      else if (c === '}') {
-        depth -= 1;
-        if (depth === 0) break;
-      }
-    }
-    budget -= i - from;
-    try {
-      out.push(rec(JSON.parse(text.slice(from, i + 1))));
-      next = i + 1;
-    } catch {
-      // not an object on its own
-    }
-  }
-  return out;
-}
-
 const read = (start: RegExp, fields: (o: Record<string, unknown>) => Fields | null, data: (body: string) => string = flight) => (body: string, source: Page): RawItem[] =>
   present(
-    rows(data(body), start).map((o) => {
+    objects(data(body), start, true).map((o) => {
       const f = fields(o);
       return f ? item(f, source.url) : null;
     }),

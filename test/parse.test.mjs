@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { familyOf, flight, parseDescription, parseFeed, parseHub, parsePattern, parsePublished } from '../src/parse.ts';
+import { familyOf, flight, objects, parseDescription, parseFeed, parseHub, parsePattern, parsePublished } from '../src/parse.ts';
 import { firstListing } from '../src/sources.ts';
 import { clip, escXml, parseDate, plain } from '../src/util.ts';
 
@@ -83,6 +83,11 @@ test('Next.js page data', () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].title, 'K3 "Pro"');
   assert.equal(items[0].url, 'https://k.test/b/k3');
+});
+
+test('JSON objects in a page: those inside another are left out on request', () => {
+  const ids = (outer) => objects('x{"id":1,"more":{"id":2}}y{"id":3}z{"id":4', /\{"id":/g, outer).map((o) => o.id);
+  assert.deepEqual([ids(false), ids(true)], [[1, 2, 3], [1, 3]]);
 });
 
 test('Hugging Face: variants of a release become one entry', () => {
