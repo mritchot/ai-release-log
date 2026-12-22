@@ -25,6 +25,11 @@ const NAMED_LABS = new Set(['anthropic', 'openai', 'google', 'meta', 'minimax', 
 
 const RETIRED = /\b(?:deprecat\w*|retir(?:e|ed|es|ing|ement)|sunset\w*|shut(?:ting)? ?down|discontinu\w*|end of (?:life|support)|no longer (?:available|supported)|(?:has|have) been removed|[’']ve removed|remov(?:al|ed)$)\b|下线/i;
 const PREVIEW = /\b(?:(?:public|private|limited|open|closed|research|early|developer|experimental)[- ](?:preview|beta)|(?:private|limited|early|developer) access|in (?:preview|beta)|preview(?:ing)?|beta)\b/i;
+/** What a reader can do, not how far a launch is: "Preview files in Claude
+ *  Cowork", "browse and preview voices". Not "Preview access to dots" or "you
+ *  can now preview the model". */
+const PREVIEW_VERB =
+  /(^|[.!?:,] |- |\b(?:and|or|to|can|now|you) )[Pp]review,? (?=[a-z])(?!\S*\d|(?:(?:the|our|an?|its) (?:new(?:est)?|(?:[\w-]+ ){0,2}(?:models?|versions?))|access|adds|as|at|availability|available|begins|builds?|channels?|coming|customers|endpoints?|ends|expands|features?|flags?|for|from|has|in|is|launch(?:es)?|lets|limited|mode|models?|now|of|on|only|open (?:for|to)|opens|participants|partners|period|phase|pricing|programs?|quality|releases?|rolling|rollout|snapshot|starting|starts|status|support|testers|this (?:week|month|year)|through|tier|to|today|until|update|users|versions?|via|waitlist|was|weights|will|with)\b)/g;
 const OUT = /\b(?:out of|leaves|leaving|exits) (?:[a-z]+ )?(?:beta|preview)\b/i;
 const GA = /\b(?:general(?:ly)? availab(?:le|ility)|GA\b|now available|available (?:now|today)|out of (?:beta|preview))/i;
 
@@ -191,14 +196,14 @@ function stageOf(item: RawItem): Stage | null {
     if (/general(?:ly)? availab|^ga$/.test(tag)) return 'ga';
   }
   if (RETIRED.test(item.title)) return 'retired';
-  if (PREVIEW.test(item.title)) return 'preview';
+  if (PREVIEW.test(item.title.replace(PREVIEW_VERB, '$1'))) return 'preview';
   if (/\bofficial release\b/i.test(item.title)) return 'ga';
   if (GA.test(item.title)) return 'ga';
   if (OUT.test(lead)) return 'ga';
   // a feature of the thing, or the thing it comes before, is not the thing
   // a clause with no beta in it is kept whole, but for its "preview of"
   const aside = lead.replace(/\b(?:support\w*|with|including|plus)\b(?:[^.]*?\bin (?:beta|preview)\b|([^.]*))|\bpreview of\b/gi, (m, kept?: string) => (kept === undefined ? ' ' : m.replace(/\bpreview of\b/gi, ' ')));
-  if (PREVIEW.test(aside)) return 'preview';
+  if (PREVIEW.test(aside.replace(PREVIEW_VERB, '$1'))) return 'preview';
   return GA.test(lead) ? 'ga' : null;
 }
 

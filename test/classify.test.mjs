@@ -162,3 +162,17 @@ test("a lab's own study is research, open access is not a preview", () => {
   assert.equal(of('elevenlabs-blog', 'Audio for science', 'Open-access papers, read aloud.').split(' ')[1], '-');
   assert.equal(of('openai-news', 'Previewing GPT-5.6 Sol: a next-generation model').split(' ')[1], 'preview');
 });
+
+test('a feature that previews something is not itself in preview', () => {
+  for (const [source, title, summary, expected] of [
+    ['anthropic-changelog', 'Preview files in Claude Cowork', '', 'product - -'],
+    ['openai-release-notes', 'Preview and edit pull requests in Codex', '', 'product - -'],
+    ['sarvam-ai-changelog', 'Bulbul V4 for Voice Agents', 'Bulbul V4 is now available for Voice Agents. Browse and preview voices, and filter the list.', 'api ga -'],
+    ['anthropic-changelog', 'Preview files in Claude Cowork (beta)', '', 'product preview -'],
+    ['openai-release-notes', 'Preview access to dots for Enterprise', '', 'product preview -'],
+    ['openai-release-notes', 'Linux desktop preview and agent imports', '', 'product preview -'],
+    ['openai-release-notes', 'Codex for Linux: preview limited to Pro users', '', 'product preview -'],
+    ['openai-release-notes', 'Codex for Linux', 'Available to preview partners in the US today.', 'product preview -'],
+    ['google-models', 'Gemini 5 Flash', 'You can now preview the model in AI Studio.', 'model preview closed'],
+  ]) assert.equal(of(source, title, summary), expected, title);
+});
