@@ -1,6 +1,6 @@
 /** Labs that publish a dated list on their own site and no feed. One reader
  *  serves nearly all of them, with a few short patterns for each site. */
-import { flight, item, objects, parsePattern, present } from '../parse.ts';
+import { flight, item, matches, objects, parsePattern, present } from '../parse.ts';
 import type { Lab, RawItem, Source } from '../types.ts';
 import { decodeEntities, enclosed, plain, plainMarkdown } from '../util.ts';
 import { arr, rec, slug, str } from './shared.ts';
@@ -116,7 +116,7 @@ const generalistBlog = (body: string, source: Pick<Source, 'url'>): RawItem[] =>
 function jevReleases(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const page = source.url.replace(/\.md$/, '');
   return present(
-    [...body.matchAll(/^\*\*(.+)\*\*\n\n([A-Z][a-z]+ \d{1,2}, \d{4})\n\n([\s\S]*?)(?=^\*\*|(?![\s\S]))/gm)].map((m) => {
+    matches(body, /^\*\*(.+)\*\*\n\n([A-Z][a-z]+ \d{1,2}, \d{4})\n\n([\s\S]*?)(?=^\*\*|(?![\s\S]))/gm).map((m) => {
       const title = plainMarkdown(m[1] ?? '');
       return item({ url: `${page}#${slug(title)}`, title, date: m[2] ?? '', summary: plainMarkdown((m[3] ?? '').replace(/^\* Model ID.*\n/m, '')) }, page);
     }),

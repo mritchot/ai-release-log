@@ -1,7 +1,7 @@
 /** The official pages the collector reads, and how to read each one. Sources
  *  earlier in the list win when two publish the same address. Patch releases
  *  of coding tools are left out: they would outnumber everything else. */
-import { flight, item, objects, parseFeed, parsePattern, present } from './parse.ts';
+import { flight, item, matches, MAX_ITEMS, objects, parseFeed, parsePattern, present } from './parse.ts';
 import { arr, firstSentence, hub, mintlifyUpdates, rec, slug, str, textAt, titled } from './sources/shared.ts';
 import { DATED } from './sources/dated.ts';
 import { FEEDS } from './sources/feeds.ts';
@@ -86,6 +86,7 @@ export function googleChangelog(body: string, source: Pick<Source, 'url'>): RawI
     const head = /^([A-Z][a-z]{2,8} \d{1,2}, \d{4})(?:\s*\{#([^}]{1,200})\})?/.exec(s);
     if (!head) continue;
     for (const raw of s.slice(head[0].length).split(/^(?:\*|-)\s+/m).slice(1)) {
+      if (out.length === MAX_ITEMS) return present(out);
       const text = plainMarkdown(raw.replace(/\s+/g, ' ')).replace(/^Release of /, '');
       const bold = plainMarkdown(/^\*\*(.+?)\*\*/.exec(raw.replace(/\s+/g, ' '))?.[1] ?? '').replace(/:$/, '');
       const rest = text.slice(bold.length).replace(/^[:.\s]+/, '');
@@ -104,6 +105,7 @@ export function deepseekUpdates(body: string): RawItem[] {
   for (const s of body.split(/^## Date: /m).slice(1)) {
     const date = s.slice(0, 10);
     for (const b of s.split(/^### /m).slice(1)) {
+      if (out.length === MAX_ITEMS) return present(out);
       const [head = '', ...rest] = b.split('\n');
       const title = plainMarkdown(head);
       const first = rest.join('\n').trim().split(/\n\s*\n/)[0] ?? '';
@@ -123,6 +125,7 @@ function releaseTable(body: string, source: Pick<Source, 'url'>): RawItem[] {
     const day = /\bid="([a-z0-9-]{1,40})">(\d{4}-\d\d-\d\d)</.exec(row);
     if (!day) continue;
     for (const release of row.split(/<div className="[^"]*\bfont-semibold">/).slice(1)) {
+      if (out.length === MAX_ITEMS) return present(out);
       const end = release.indexOf('</div>');
       const title = plainMarkdown(release.slice(0, Math.max(end, 0)).replace(/<br ?\/>/g, ', '));
       out.push(item({ url: `${page}#${day[1]}`, key: slug(`${day[1]} ${title}`), title, date: day[2] ?? '', summary: plainMarkdown(release.slice(end).split(/<\/td>|<div(?: className="mt-4")?>/)[0] ?? '') }, page));
@@ -149,7 +152,7 @@ export function firstListing(body: string, source: Pick<Source, 'url'>): RawItem
 export function datedBlocks(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const page = source.url.replace(/\.md$/, '');
   return present(
-    [...body.matchAll(/^\*\*(\d{4}-\d\d-\d\d)\*\*\n\n(.+?)\n\n([\s\S]*?)(?=^\*\*\d{4}-|(?![\s\S]))/gm)].map((m) => {
+    matches(body, /^\*\*(\d{4}-\d\d-\d\d)\*\*\n\n(.+?)\n\n([\s\S]*?)(?=^\*\*\d{4}-|(?![\s\S]))/gm).map((m) => {
       const title = plainMarkdown(m[2] ?? '');
       return item({ url: textAt(page, title), key: slug(`${m[1]} ${title}`), title, date: m[1] ?? '', summary: plainMarkdown(m[3] ?? '') }, page);
     }),
@@ -158,7 +161,7 @@ export function datedBlocks(body: string, source: Pick<Source, 'url'>): RawItem[
 
 function minimaxModels(body: string, source: Pick<Source, 'url'>): RawItem[] {
   return present(
-    [...body.matchAll(/^#### (.+)\n\n> \[card\] \[([^\]]+)\]\(([^)\n]+)\)\n>\n((?:> ?.*\n?)+)/gm)].map((m) =>
+    matches(body, /^#### (.+)\n\n> \[card\] \[([^\]]+)\]\(([^)\n]+)\)\n>\n((?:> ?.*\n?)+)/gm).map((m) =>
       item({ url: m[3] ?? '', title: m[2] ?? '', date: m[1] ?? '', summary: plainMarkdown((m[4] ?? '').replace(/^> ?/gm, '')) }, source.url),
     ),
   );
@@ -223,6 +226,7 @@ export function grokNotes(body: string, source: Pick<Source, 'url'>): RawItem[] 
   const token =
     /<h2 id="[^"]+"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h2>|<div class="relative">([A-Z][a-z]{2,8} \d{1,2})(?:,? ?(\d{4}))?|<h3 id="([^"]+)"[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,2000}?)<\/h3>(?:\s|<\/span>)*(?:<p[^<>]*>((?:(?!<h[23] id=")[\s\S]){0,20000}?)<\/p>)?/g;
   for (const m of body.matchAll(token)) {
+    if (out.length === MAX_ITEMS) break;
     if (m[1] !== undefined) {
       const head = /^([A-Z][a-z]+)(?: (\d{4}))?/.exec(plain(m[1]));
       const n = head ? (parseDate(`${head[1]} 1, 2000`)?.published ?? 0) : 0;
@@ -297,6 +301,7 @@ function geminiApp(body: string, source: Pick<Source, 'url'>): RawItem[] {
   for (const card of body.split(/<h2 class="_releaseNoteCardTitle[^"]*">/).slice(1)) {
     const date = /^(\d{4}\.\d\d\.\d\d)/.exec(card)?.[1] ?? '';
     for (const f of card.split(/<h3 class="_featureTitle[^"]*">/).slice(1)) {
+      if (out.length === MAX_ITEMS) return present(out);
       const title = plain(f.split('</h3>')[0] ?? '');
       out.push(item({ url: textAt(source.url, title), key: slug(`${date} ${title}`), title, date, summary: enclosed(f, /<b>What:<\/b>/, /<\/p>/)[0]?.[1] ?? '' }, source.url));
     }

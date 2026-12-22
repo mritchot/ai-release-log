@@ -1,8 +1,8 @@
 /** Changelogs whose entries are titled with a date or a month. The title of
  *  each announcement comes from the text under the date. */
-import { absolute, item, present } from '../parse.ts';
+import { absolute, item, matches, MAX_ITEMS, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
-import { decodeEntities, parseDate, plain, plainMarkdown } from '../util.ts';
+import { cut, decodeEntities, parseDate, plain, plainMarkdown } from '../util.ts';
 import { mintlifyUpdates, slug, textAt, titled } from './shared.ts';
 
 // --- feeds ---
@@ -36,7 +36,7 @@ function entries(body: string, max = 100): FeedEntry[] {
     .map((chunk) => {
       const xml = chunk.replace(/ fve-[a-z0-9-]+="[^"<>]*"/g, '');
       return {
-        label: plain(field(xml, 'title')),
+        label: cut(plain(field(xml, 'title')), 300),
         link: field(xml, 'link').trim(),
         pubDate: field(xml, 'pubDate'),
         tags: xml.split('<category>').slice(1).map((c) => plain((c.split('</category>')[0] ?? '').replace(/<!\[CDATA\[|\]\]>/g, '')).toLowerCase()),
@@ -67,6 +67,9 @@ interface Block {
   html: string;
 }
 
+/** Most blocks read from one entry. Real entries have up to 60. */
+const MAX_BLOCKS = 200;
+
 /** The headings, paragraphs and outer list items of an entry, in order. */
 function blocks(html: string): Block[] {
   const out: Block[] = [];
@@ -78,6 +81,7 @@ function blocks(html: string): Block[] {
     if (open) open.html += ` ${html.slice(from, to)}`;
   };
   for (const m of html.matchAll(/<(\/?)(h[1-6]|p|li|ul|ol|table|pre)\b[^<>]*>/gi)) {
+    if (out.length === MAX_BLOCKS) break;
     const end = m[1] === '/';
     const name = (m[2] ?? '').toLowerCase();
     const at = m.index ?? 0;
@@ -235,6 +239,7 @@ const datedMarkdown =
       out.push(open);
     };
     for (const line of body.split('\n')) {
+      if (out.length === MAX_ITEMS) break;
       const s = line.trim().slice(0, 2000);
       if (s.startsWith('```')) code = !code;
       if (!s || code || s.startsWith('```')) continue;
@@ -278,7 +283,7 @@ function mistralNotes(body: string, source: Pick<Source, 'url'>): RawItem[] {
 function pixverseTable(body: string, source: Pick<Source, 'url' | 'page'>): RawItem[] {
   const page = source.page ?? source.url;
   return present(
-    [...body.matchAll(/^\| *(\d{4}-\d\d-\d\d) *\|([^|\n]+)\|/gm)].map((m) => {
+    matches(body, /^\| *(\d{4}-\d\d-\d\d) *\|([^|\n]+)\|/gm).map((m) => {
       const t = titled(plainMarkdown((m[2] ?? '').trim()));
       return item({ url: textAt(page, t.title), key: slug(`${m[1]} ${t.title}`), title: t.title, date: m[1] ?? '', summary: t.summary }, page);
     }),

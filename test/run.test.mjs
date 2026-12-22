@@ -98,6 +98,18 @@ test('an archive republished under new addresses is refused', async () => {
   assert.equal(env.rows('SELECT count(*) AS n FROM entries')[0].n, 23);
 });
 
+test('a page gives its newest 2,000 items', async () => {
+  const env = database();
+  const stories = Array.from({ length: 2000 }, (_, i) => [`Story ${i}`, `https://openai.com/index/story-${i}`, 'Customer stories']);
+  const older = feed([['Introducing GPT-9', 'https://openai.com/index/gpt-9', 'Product']]).replace('16 Dec', '15 Dec');
+  serve({ [OPENAI]: older + feed(stories) });
+  await collectAll(env, NOW, Infinity);
+  assert.deepEqual(env.rows("SELECT ok, items FROM source_state WHERE source = 'openai-news'"), [{ ok: 1, items: 0 }]);
+  serve({ [OPENAI]: older + feed(stories.slice(1)) });
+  await collectAll(env, NOW + 900, Infinity);
+  assert.deepEqual(env.rows("SELECT ok, items FROM source_state WHERE source = 'openai-news'"), [{ ok: 1, items: 1 }]);
+});
+
 test('broken pages are read in good time', () => {
   const long = (part) => part.repeat(Math.ceil(2_000_000 / part.length));
   const pages = ['<item><title>', '<entry><title>a', '<!--', '<script ', '<a href="/blog/a"><div class="metadata"><time dateTime="2026-12-01">', '<a href="/a" class="b"><div>', '{"title":"a",', '{"_id":"a",', '<Update label="a">', '<h2 id="a">', '## a\n'].map(long);

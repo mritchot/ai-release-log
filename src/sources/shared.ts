@@ -1,5 +1,5 @@
 /** What several source files use. */
-import { item, parseHub, present } from '../parse.ts';
+import { item, MAX_ITEMS, parseHub, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
 import { clip, plainMarkdown } from '../util.ts';
 
@@ -40,6 +40,7 @@ export function mintlifyUpdates(body: string, source: Pick<Source, 'url'>): RawI
     if (!u || end < 0) continue;
     const inner = part.slice(u[0].length, end).replace(/^[ \t]+/gm, '');
     for (const m of inner.matchAll(/^#{2,3} (.+)\n([\s\S]*?)(?=^#{2,3} |(?![\s\S]))/gm)) {
+      if (out.length === MAX_ITEMS) return present(out);
       const title = plainMarkdown(m[1] ?? '');
       out.push(item({ url: `${page}#${slug(u[1] ?? '')}`, key: slug(`${u[1]} ${title}`), title, date: u[1] ?? '', summary: plainMarkdown(m[2] ?? '') }, page));
     }

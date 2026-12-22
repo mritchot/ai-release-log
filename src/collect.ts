@@ -2,7 +2,7 @@ import { classify } from './classify.ts';
 import type { Env } from './env.ts';
 import { SOURCES } from './labs.ts';
 import { USER_AGENT } from './site.ts';
-import { familyOf, MAX_URL, parseDescription, parsePublished } from './parse.ts';
+import { familyOf, MAX_ITEMS, MAX_URL, parseDescription, parsePublished } from './parse.ts';
 import type { Entry, RawItem, Source, SourceState } from './types.ts';
 import { cut, hash } from './util.ts';
 
@@ -44,6 +44,9 @@ export function onHost(url: string, source: Pick<Source, 'hosts'>): boolean {
   const { hostname } = new URL(url);
   return source.hosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 }
+
+/** The newest `max` items. The page's own order stays when all fit. */
+const newest = (items: RawItem[], max: number): RawItem[] => (items.length > max ? [...items].sort((a, b) => b.published - a.published).slice(0, max) : items);
 
 /** Applies the source's own rules and the checks every source shares. */
 export function accept(items: readonly RawItem[], source: Source, now: number): RawItem[] {
@@ -249,7 +252,7 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
     if (!list.ok) throw new Error(`HTTP ${list.status} for the list`);
     body = await read(list);
   }
-  const parsed = source.parse(body, source);
+  const parsed = newest(source.parse(body, source), MAX_ITEMS);
   // a page that parses to nothing has changed its markup: report it
   if (parsed.length === 0) throw new Error('no announcements found in the response');
   const items = accept(parsed, source, now);

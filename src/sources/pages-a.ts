@@ -1,6 +1,6 @@
 /** Labs whose news page has no feed, the best known first. Most pages hand
  *  their posts to the browser as JSON; the rest are read from the markup. */
-import { flight, item, present } from '../parse.ts';
+import { flight, item, MAX_ITEMS, present } from '../parse.ts';
 import type { RawItem, Source } from '../types.ts';
 import { isoDay, plain, plainMarkdown } from '../util.ts';
 import { arr, rec, slug, str, textAt } from './shared.ts';
@@ -98,7 +98,7 @@ function part(card: string, [open, close]: Part): string {
 
 const cards = (c: Card) => (body: string, source: Page): RawItem[] =>
   present(
-    body.split(c.from).slice(1).map((chunk) => {
+    body.split(c.from).slice(1, MAX_ITEMS + 1).map((chunk) => {
       const card = chunk.slice(0, MAX_CARD).split(c.to, 1)[0] ?? '';
       const url = part(card, c.url ?? HREF);
       if (!url) return null;
@@ -162,7 +162,7 @@ function coherePosts(body: string, source: Page): RawItem[] {
 function mimoUpdates(body: string, source: Page): RawItem[] {
   const page = source.url.replace(/\.md$/, '');
   return present(
-    body.split(/^## /m).slice(1).map((section) => {
+    body.split(/^## /m).slice(1, MAX_ITEMS + 1).map((section) => {
       const [head = '', ...lines] = section.split('\n');
       // looked for at each dash, so a long run of digits is read once
       const day = /(?<=(\d{4}))-\d{1,2}-\d{1,2}/.exec(head);
@@ -250,7 +250,7 @@ const bflPosts = read(/\{"(?:_id|categories)":/g, (o) =>
 /** "July 26th, 2026 - We have entered into ..." */
 function ssiUpdates(body: string, source: Page): RawItem[] {
   return present(
-    body.split('<div><i>').slice(1).map((chunk) => {
+    body.split('<div><i>').slice(1, MAX_ITEMS + 1).map((chunk) => {
       const words = plain((chunk.slice(0, MAX_CARD).split('</i>', 1)[0] ?? '').replace(/See more\s+<a\b[^<>]*>[^<>]*<\/a>\.?/, ''));
       const m = /^([A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4}) [-–—] (.+)$/.exec(words);
       if (!m) return null;
@@ -264,7 +264,7 @@ function ssiUpdates(body: string, source: Page): RawItem[] {
 /** "March 10, 2026 - Updates: Official launch" in bold, then the text. */
 function amiUpdates(body: string, source: Page): RawItem[] {
   return present(
-    body.split('<strong><em>').slice(1).map((chunk) => {
+    body.split('<strong><em>').slice(1, MAX_ITEMS + 1).map((chunk) => {
       const card = chunk.slice(0, MAX_CARD);
       const head = plain(card.split('</strong>', 1)[0] ?? '');
       const m = /^([A-Z][a-z]+ \d{1,2}, \d{4}) [-–—] (?:Updates?: )?(.+)$/.exec(head);

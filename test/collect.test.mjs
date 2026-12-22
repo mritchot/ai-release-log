@@ -364,6 +364,36 @@ for (const [id, head, entry, end = ''] of HEADS) {
   });
 }
 
+/** For each changelog whose entries can be a few characters long, one entry,
+ *  and what stands before and after the entries. */
+const SHORT = [
+  ['google-api', '* a\n', '## December 16, 2026\n'],
+  ['inworld-tts', '## a\n', '<Update label="December 16, 2026">\n', '</Update>'],
+  ['deepseek-updates', '### a\n', '## Date: 2026-12-16\n'],
+  ['zai-api', '**2026-12-16**\n\na\n\nb\n'],
+  ['krea-changelog', '## a\n', 'December 16, 2026\n'],
+  ['pixverse-api', '|2026-12-16|a|\n'],
+  ['google-app', '<h3 class="_featureTitle">a</h3>', '<h2 class="_releaseNoteCardTitle">2026.12.16'],
+  ['spacexsi-api', '<h3 id="a">A</h3>', '<div class="relative">December 9'],
+  ['xiaomi-platform', '## 2026-12-16 a\n'],
+  ['typesafe-ai-changelog', '**a**\n\nMay 1, 2026\n\n'],
+  ['anthropic-platform', '<p>a</p>', '<item><title>x — December 16, 2026</title><link>/a</link><description>', '</description></item>'],
+];
+
+for (const [id, entry, before = '', after = ''] of SHORT) {
+  test(`${id}: a page of 20,000 entries of ${JSON.stringify(entry)} gives 2,000 at most`, () => {
+    const s = SOURCES.find((x) => x.id === id);
+    const n = s.parse(before + entry.repeat(20_000) + after, s).length;
+    assert.ok(n > 0 && n <= 2000, `${n} items`);
+  });
+}
+
+test('alibaba-models: a table of 20,000 releases gives 2,000', () => {
+  const s = SOURCES.find((x) => x.id === 'alibaba-models');
+  const releases = Array.from({ length: 20_000 }, (_, i) => `<div className="font-semibold">qwen-${i}</div>`).join('');
+  assert.equal(s.parse(`<Tab title="All"><tr><td id="december-16-2026">2026-12-16</td><td>${releases}</td>`, s).length, 2000);
+});
+
 test('a reworded changelog line keeps its stored id', () => {
   const e = (id, title, published = NOW) => ({ id, title, published });
   const stored = [e('a', 'Added video input to the Responses API'), e('b', 'New billing page')];

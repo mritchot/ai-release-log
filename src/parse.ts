@@ -2,7 +2,8 @@ import type { RawItem, Source } from './types.ts';
 import { clip, decodeEntities, enclosed, parseDate, plain } from './util.ts';
 
 /** Most entries read from one page. The fullest list has about 1,500, and a
- *  broken page of 4 MB can hold a million. */
+ *  broken page of 4 MB can hold a million. Readers of entries that can be a
+ *  few characters long stop here, before a page fills the Worker's memory. */
 export const MAX_ITEMS = 2000;
 /** Longest address read, in characters. A page can give one address to
  *  thousands of entries. */
@@ -147,6 +148,16 @@ export function item(
 }
 
 export const present = (items: (RawItem | null)[]): RawItem[] => items.filter((i): i is RawItem => i !== null);
+
+/** The first matches of `pattern`, as many as a page may have entries. */
+export function matches(text: string, pattern: RegExp): RegExpExecArray[] {
+  const out: RegExpExecArray[] = [];
+  for (const m of text.matchAll(pattern)) {
+    if (out.length === MAX_ITEMS) break;
+    out.push(m);
+  }
+  return out;
+}
 
 /** Every match of `pattern` that gives a usable address, title and date.
  *  The pattern names its groups url, title, date and, optionally, summary. */
