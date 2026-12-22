@@ -117,7 +117,7 @@ export function launchAtHome(lab: string, title: string): string | null {
     // "Mistral Small 5 released on ...", "MAI Image 3: Frontier quality in ...", but
     // not "MAI Image 3: now in ..."
     : before === '' && (/^released\b/i.test(rest) || (/\d/.test(own + more) && /^[:：—–-]\s*(?!(?:available|coming|generally|how|in|live|now|on|out|what|why)\b)\S/i.test(rest)));
-  return launch ? title.slice(0, at.index).replace(/,? (?:now )?(?:(?:generally )?available )?$/i, '') : null;
+  return launch ? title.slice(0, at.index).replace(/,? \(?(?:now )?(?:(?:generally )?available )?$/i, '') : null;
 }
 
 /** Whether a text is a model's name and at most three more words. */

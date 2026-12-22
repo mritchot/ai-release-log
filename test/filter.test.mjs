@@ -347,6 +347,7 @@ test("a launch that is also on the lab's own platform is one new model", () => {
   assert.deepEqual(google('Introducing Gemini 5 Flash on Vertex AI', 'Introducing Gemini 5 Flash'), ['model: Introducing Gemini 5 Flash']);
   assert.deepEqual(google('Introducing Gemini Titanium, now available on Vertex AI', 'Introducing Gemini Titanium'), ['model: Introducing Gemini Titanium']);
   assert.deepEqual(google('Introducing Gemini Titanium, generally available on Vertex AI', 'Introducing Gemini Titanium'), ['model: Introducing Gemini Titanium']);
+  assert.deepEqual(google('Introducing Gemini 5 Flash (now available on Vertex AI)', 'Introducing Gemini 5 Flash'), ['model: Introducing Gemini 5 Flash']);
   assert.equal(google('Gemini 5 Flash: Fast and cheap, now on Vertex AI', 'Introducing Gemini 5 Flash').length, 1);
   assert.deepEqual(listed(['mistral-news', 'Introducing Mistral Small 5 on Mistral Cloud', 0], ['mistral-hub-mistralai', 'Mistral Small 5 weights on Hugging Face', 40]), ['model: Introducing Mistral Small 5 on Mistral Cloud']);
   // another source's line about the launch is part of it, whichever came first
