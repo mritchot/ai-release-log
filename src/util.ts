@@ -184,8 +184,12 @@ export const clock = (sec: number): string => `${CLOCK.format(new Date(sec * 100
 
 const REGION = new Intl.DisplayNames(['en'], { type: 'region' });
 const SHORT: Record<string, string> = { US: 'United States', HK: 'Hong Kong', AE: 'UAE', KR: 'South Korea' };
+/** The name for a two-letter country code. Any other code is its own name,
+ *  because `REGION.of` throws on it. */
 export function countryName(code: string): string {
-  if (!code) return '';
+  // Cloudflare's code for a visitor on the Tor network
+  if (code === 'T1') return 'Tor';
+  if (!/^[A-Z]{2}$/.test(code)) return code;
   return SHORT[code] ?? REGION.of(code) ?? code;
 }
 

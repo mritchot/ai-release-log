@@ -166,6 +166,18 @@ test('the stats page lists sources, labs, models and announcements, escaped, wit
   assert.doesNotMatch(html, /<b>X|<i>ref|\sstyle=|<style/);
 });
 
+test('a visit over Tor is listed as Tor on the stats page and in the weekly mail', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
+  const db = database();
+  const now = Date.now() / 1000;
+  await record(db.DB, 'salt', { ts: now - 86400, kind: 'page', path: '/', referrer: null, browser: 'Firefox', country: 'T1' }, '1', 'UA');
+  const page = await call(new Request('https://stats.aireleaselog.com/'), { DB: db.DB, SITE_URL, DEV: '1' });
+  assert.match(await page.text(), /<span>Tor<\/span><span>1<\/span>/);
+  const mail = await weeklyReport(db.DB, new Map(), now, SITE_URL);
+  assert.match(mail.html, />Tor</);
+  assert.match(mail.text, /\bTor\b/);
+});
+
 test('the stats page sets the own-visit cookie only behind Access, and a request that carries it is not counted', async () => {
   const db = database();
   const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };

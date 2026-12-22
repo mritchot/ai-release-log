@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clientKey, feedPath, isFeedCrawler, isHosting, isStaleChrome, pagePath, parseHit, prune, readerOf, readHit, record, sourceAlert, statsData, subscribersOf, trafficData, underLimit, visitorCode } from '../src/stats.ts';
 import { weeklyReport } from '../src/digest.ts';
+import { countryName } from '../src/util.ts';
 import { database } from './db.mjs';
 
 const NOW = Math.floor(Date.UTC(2026, 11, 17, 1) / 1000);
@@ -134,6 +135,11 @@ test('a long run of digits in a user agent is no version and no count, and is pa
   assert.ok(performance.now() - start < 1000);
   // the end of the run is not read as a count
   assert.equal(subscribersOf(`Feedly/1.0 (${digits}12 subscribers)`), null);
+});
+
+test('a country code gets its name, T1 is Tor, and a code of any other form is its own name', () => {
+  for (const [code, name] of [['SG', 'Singapore'], ['US', 'United States'], ['KR', 'South Korea'], ['XX', 'XX'], ['T1', 'Tor'], ['', '']]) assert.equal(countryName(code), name, code);
+  for (const code of ['A1', '1', 'USA', 'sg', '??', 'constructor']) assert.equal(countryName(code), code);
 });
 
 test('the rate limit counts an IPv4 address or an IPv6 /64, and lets everyone through without a binding', async () => {
