@@ -82,6 +82,13 @@ test('Kimi: a post with a quotation mark in its title is read', () => {
   assert.deepEqual(items.map((i) => [i.title, i.summary]), [['Kimi "K4" \\ out', 'Our "best" yet.']]);
 });
 
+test('StepFun: escapes in a title or a text are read as JavaScript', () => {
+  const s = SOURCES.find((x) => x.id === 'stepfun-news');
+  const post = (slug, title, md) => `{slug:"${slug}",date:"2026-12-16",dateLabel:"a",title:"${title}",blocks:[{t:"p",md:${md}}]},`;
+  const items = s.parse(post('a', String.raw`Step \u201c6\u201d\xa0is \"out\" \u{1f600}`, String.raw`"One\nTwo\'s"`) + post('b', 'B', '`Run \\`step\\` for \\${5}`'), s);
+  assert.deepEqual(items.map((i) => [i.title, i.summary]), [['Step “6” is "out" \u{1f600}', "One Two's"], ['B', 'Run step for ${5}']]);
+});
+
 test('redirects: followed on the same host, refused off it, off https, past five, or with a body to another host', async () => {
   const real = globalThis.fetch;
   const calls = [];

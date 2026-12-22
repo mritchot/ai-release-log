@@ -9,7 +9,7 @@ import { HUBS } from './sources/hubs.ts';
 import { PAGES_A } from './sources/pages-a.ts';
 import { PAGES_B } from './sources/pages-b.ts';
 import type { RawItem, Source } from './types.ts';
-import { parseDate, plain, plainMarkdown, drop, enclosed } from './util.ts';
+import { MAX_TEXT, parseDate, plain, plainMarkdown, drop, enclosed } from './util.ts';
 
 export { firstSentence, mintlifyUpdates };
 
@@ -366,10 +366,18 @@ function minimaxInvestor(body: string, source: Pick<Source, 'url'>): RawItem[] {
   return present(out);
 }
 
+/** The text of a JavaScript string, from what stands between its quotes. */
+const literal = (inner: string): string =>
+  inner.slice(0, MAX_TEXT).replace(/\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|u\{([\da-fA-F]{1,5})\}|([\s\S]))/g, (_, x?: string, u?: string, point?: string, c = '') => {
+    const hex = x ?? u ?? point;
+    if (hex) return String.fromCodePoint(parseInt(hex, 16));
+    return c === 'n' ? '\n' : /[bfrtv0]/.test(c) ? ' ' : c;
+  });
+
 function stepfunNews(body: string): RawItem[] {
   return present(
-    [...body.matchAll(/\{slug:"([^"]+)",date:"(\d{4}-\d\d-\d\d)",dateLabel:"[^"]*",title:"((?:[^"\\]|\\.)*)"(?:(?!\{slug:)[\s\S])*?blocks:\[\{t:"p",md:(?:"((?:[^"\\]|\\.)*)"|`([^`]*)`)/g)].map((m) =>
-      item({ url: `/news/${m[1]}`, title: m[3] ?? '', date: m[2] ?? '', summary: plainMarkdown(m[4] ?? m[5] ?? '') }, 'https://www.stepfun.com/'),
+    [...body.matchAll(/\{slug:"([^"]+)",date:"(\d{4}-\d\d-\d\d)",dateLabel:"[^"]*",title:"((?:[^"\\]|\\.)*)"(?:(?!\{slug:)[\s\S])*?blocks:\[\{t:"p",md:(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\[\s\S])*)`)/g)].map((m) =>
+      item({ url: `/news/${m[1]}`, title: literal(m[3] ?? ''), date: m[2] ?? '', summary: plainMarkdown(literal(m[4] ?? m[5] ?? '')) }, 'https://www.stepfun.com/'),
     ),
   );
 }

@@ -32,7 +32,7 @@ export const hyphens = (s: string): string => s.replace(/[\u2010-\u2012]/g, '-')
 
 /** Text read from one field. Every field is clipped far below this, and the
  *  limit keeps a broken page from holding up the collector. */
-const MAX_TEXT = 20_000;
+export const MAX_TEXT = 20_000;
 
 /** The text without each stretch from `open` to `close`. Stops at the first
  *  one that never closes, so a broken page cannot make this slow. */
