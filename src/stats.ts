@@ -59,17 +59,22 @@ const HOSTING =
 
 export const isHosting = (asOrganization: unknown): boolean => typeof asOrganization === 'string' && HOSTING.test(asOrganization);
 
-/** Estimated Google Chrome major version on a date: 133 on 4 February 2025,
- *  then one every 30 days, which keeps the estimate at or under the real one. */
-export const chromeMajorOn = (date: Date): number => 133 + Math.floor((date.valueOf() - Date.UTC(2025, 1, 4)) / (30 * 86400000));
-
-/** A Google Chrome user agent more than ten releases behind. Chrome updates
- *  itself; scrapers pin old strings. Edge, Opera and Chromium browsers that
- *  trail Chrome are left out. */
+/** A Google Chrome user agent whose version came out more than about ten
+ *  months ago. Chrome updates itself; scrapers pin old strings. Edge, Opera
+ *  and Chromium browsers that trail Chrome are left out.
+ *
+ *  The age is counted in days from Chrome 153, out on 8 September 2026: 28
+ *  for each release before it, and 14 for each one after it. The longer gap
+ *  at each new year is left out, so from January 2027 the count runs three
+ *  weeks over the real age, and further after each later winter. The limit is
+ *  ten months and those three weeks. By September 2028 the count has to start
+ *  from a later release. */
 export function isStaleChrome(ua: string, now: Date): boolean {
   const m = /Chrome\/(\d{1,4})(?:\.\d{1,6}){0,4} (?:Mobile )?Safari\/537\.36$/.exec(ua);
   if (!m || /SamsungBrowser|UCBrowser|QQBrowser|MiuiBrowser|HuaweiBrowser|YaBrowser|; wv\)/.test(ua)) return false;
-  return Number(m[1]) < chromeMajorOn(now) - 10;
+  const releases = Number(m[1]) - 153;
+  const age = (now.valueOf() - Date.UTC(2026, 8, 8)) / 86400000 - releases * (releases < 0 ? 28 : 14);
+  return age > 330;
 }
 
 /** Search engines, AI crawlers and scanners that fetch a feed without anyone

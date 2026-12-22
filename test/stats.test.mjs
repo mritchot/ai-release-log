@@ -127,6 +127,20 @@ test('the bot checks are ritchot.me\'s, and feeds keep readers while dropping cr
   assert.equal(subscribersOf('Mozilla/5.0 (compatible; Fake/1.0; 500 subscribers)'), null);
 });
 
+test('a Chrome version passes for ten months after it comes out, and is refused before twelve', () => {
+  // stable dates from Chrome's published schedule, chromiumdash.appspot.com/schedule
+  for (const [major, date] of [[144, '2026-01-13'], [146, '2026-03-10'], [152, '2026-08-25'], [153, '2026-09-08'], [159, '2026-12-08'], [160, '2027-01-05'], [172, '2027-06-22'], [182, '2027-11-09']]) {
+    const ua = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+    const after = (months) => {
+      const day = new Date(date);
+      day.setUTCMonth(day.getUTCMonth() + months);
+      return day;
+    };
+    assert.equal(isStaleChrome(ua, after(10)), false, `${major} at ten months`);
+    assert.equal(isStaleChrome(ua, after(12)), true, `${major} at twelve months`);
+  }
+});
+
 test('a long run of digits in a user agent is no version and no count, and is passed over at once', () => {
   const digits = '1'.repeat(50_000);
   const start = performance.now();
