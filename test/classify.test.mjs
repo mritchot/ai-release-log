@@ -30,6 +30,35 @@ test('news about a released model is not a release', () => {
   assert.equal(of('google-api', 'Gemini 4 Argon deprecation'), 'api retired -');
 });
 
+test("a launch on the lab's own platform is a new model", () => {
+  for (const [source, title, expected] of [
+    ['cursor-blog', 'Introducing Composer 3 in Cursor', 'model - closed'],
+    ['cursor-blog', 'Introducing Composer 3, our new coding model in Cursor', 'model - closed'],
+    ['snowflake-blog', 'Introducing Arctic Embed 3 in Snowflake', 'model - -'],
+    ['snowflake-blog', 'Introducing Arctic Embed 3: Better retrieval in Snowflake', 'model - -'],
+    ['microsoft-ai', 'Introducing MAI-Image-3 in Microsoft Foundry', 'model - -'],
+    ['microsoft-ai', 'MAI Image 3: Frontier quality in Microsoft Foundry', 'model - -'],
+    ['google-models', 'Introducing Gemini 5 Flash on Vertex AI', 'model - closed'],
+    ['google-models', 'Introducing Gemini 5 Live and Gemini 5 Live Translate on Vertex AI', 'model - closed'],
+    ['microsoft-ai', 'Introducing Phi-5 Reasoning in Azure AI Foundry', 'model - open'],
+    ['microsoft-ai', 'Introducing Phi-5 Multimodal in Azure AI Foundry', 'model - open'],
+    ['mistral-notes', 'Mistral Small 5 released on Mistral Cloud', 'model - -'],
+    // another lab's model, or a part of the model
+    ['microsoft-source', 'Introducing GPT-6 in Microsoft Foundry', 'api - -'],
+    ['google-models', 'Introducing Gemini 5 Flash Batch API on Vertex AI', 'api - -'],
+    ['google-models', 'Introducing agents built on Gemini 5 Flash on Vertex AI', 'api - -'],
+    ['microsoft-ai', 'Introducing Phi-5 Reasoning API in Azure AI Foundry', 'api - -'],
+    ['mistral-notes', 'Mistral Small 5 fine-tuning released on Mistral Cloud', 'api - -'],
+    ['cursor-changelog', 'Composer 3 Limits in Cursor', 'api - -'],
+    ['microsoft-foundry', 'Fine-tune Phi-4 in Azure AI Foundry', 'api - -'],
+    // where to find a model, not its launch
+    ['cursor-changelog', 'Composer 3 is now available in Cursor', 'api ga -'],
+    ['mistral-notes', 'Mistral Large 5 available on Mistral Cloud and the API', 'api - -'],
+    ['microsoft-ai', 'MAI-Image-3 in Microsoft Foundry', 'api - -'],
+    ['microsoft-ai', 'MAI Image 3: Now in Microsoft Foundry', 'api - -'],
+  ]) assert.equal(of(source, title), expected, title);
+});
+
 test('Qwen names a model with a version or a series, not an app or a tool', () => {
   for (const title of ['Introducing Qwen Code', 'Qwen Studio', 'Introducing Qwen-Agent', 'QwenCloud', 'Qwen Code and Qwen Studio']) {
     assert.equal(of('alibaba-qwen', title), 'research - -', title);

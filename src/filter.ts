@@ -1,3 +1,4 @@
+import { launchAtHome } from './classify.ts';
 import { FAMILY_BY_ID, kindOf, PRODUCT_BY_ID } from './families.ts';
 import { ALIASES, LABS, LAB_BY_ID, SOURCES, hasSources } from './labs.ts';
 import { familyOf } from './parse.ts';
@@ -421,31 +422,40 @@ const launched = (title: string, lab: string): string => {
   return rest.length > 3 ? rest : name;
 };
 
+/** The title of an entry, or its part before the lab's own platform: "Introducing
+ *  Composer 3 in Cursor" is the launch of Composer 3. */
+const titleOf = (e: Entry): string => (e.type === 'model' ? launchAtHome(e.lab, e.title) : null) ?? e.title;
+
 /** Same announcement under two titles: equal, or one is the part of the other
  *  that stands before its colon, or two sources launch the same, or both release
  *  the same model. Each entry stands under its marks, which hold for a number of
  *  days. Given the lab's sources, these are the marks its twin would have. */
 function marks(e: Entry, sources?: readonly string[]): [mark: string, days: number][] {
-  const out: [string, number][] = [[`= ${key(e.title)}`, 3], [`: ${sources ? key(e.title) : head(e.title)}`, 3]];
-  if (sources) out.push([`= ${head(e.title)}`, 3]);
+  const title = titleOf(e);
+  const out: [string, number][] = [[`= ${key(title)}`, 3], [`: ${sources ? key(title) : head(title)}`, 3]];
+  if (sources) out.push([`= ${head(title)}`, 3]);
   if (e.stage === 'retired') return out;
-  const what = launched(e.title, e.lab);
+  const what = launched(title, e.lab);
   if (what.length > 3) for (const s of sources?.filter((s) => s !== e.source) ?? [e.source]) out.push([`${s} ${what}`, 3]);
-  const model = subject(e.title);
-  if (e.type === 'model' && /\d/.test(model)) out.push([`${PLACE.test(e.title) ? '@' : '#'} ${model}`, 8]);
+  const model = subject(title);
+  if (e.type === 'model' && /\d/.test(model)) out.push([`${PLACE.test(title) ? '@' : '#'} ${model}`, 8]);
   return out;
 }
 
 /** A post, then a line in release notes, then one in a developer changelog. */
 const NOTES = new Set([...DATED.map((s) => s.id), 'anthropic-changelog', 'anthropic-changelog-feed', 'openai-release-notes', 'google-app', 'google-gemma', 'spacexsi-app', 'minimax-models', 'alibaba-models', 'zai-api']);
 const RANK = new Map(SOURCES.map((s) => [s.id, s.type === 'api' ? 2 : NOTES.has(s.id) ? 1 : 0]));
-/** "Introducing X" and "X" name the release; "X in Codex" is about a part. */
-const plainName = (title: string): boolean => key(title.split(/[:：]/)[0]?.replace(OPENING, '') ?? '') === subject(title);
+/** "Introducing X" and "X" name the release; "X in Codex" is about a part, and
+ *  "Gemini 5 on Vertex AI" about where to find the model. */
+const plainName = (e: Entry): boolean => {
+  const name = e.title.split(/[:：]/)[0]?.replace(OPENING, '') ?? '';
+  return key(name) === subject(e.title) && !launchAtHome(e.lab, `Introducing ${name}`);
+};
 const better = (a: Entry, b: Entry): boolean => {
   if (CJK.test(a.title) !== CJK.test(b.title)) return CJK.test(b.title);
   const rank = (RANK.get(a.source) ?? 0) - (RANK.get(b.source) ?? 0);
   if (rank !== 0) return rank < 0;
-  if (plainName(a.title) !== plainName(b.title)) return plainName(a.title);
+  if (plainName(a) !== plainName(b)) return plainName(a);
   return a.summary.length > b.summary.length;
 };
 
@@ -486,7 +496,7 @@ export function resolve(entries: readonly Entry[]): Entry[] {
   };
   for (const list of byLab.values()) {
     const uploads = list.filter(isUpload).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, sizes: sizes(u.label), spelling: norm(u.label), full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
-    const posts = (uploads.length > 0 ? list : []).filter((e) => !isUpload(e)).map((e) => ({ e, sizes: sizes(e.title), text: key(e.title), about: subject(e.title) })).map((p) => ({ ...p, spelling: norm(p.about) }));
+    const posts = (uploads.length > 0 ? list : []).filter((e) => !isUpload(e)).map((e) => ({ e, sizes: sizes(e.title), text: key(e.title), about: subject(titleOf(e)) })).map((p) => ({ ...p, spelling: norm(p.about) }));
     // the posts by the names of uploads they give: in the title, in either
     // reading of it, in a part of it, or as all that the post is about
     const titled = new Map<string, typeof posts>();
@@ -539,6 +549,19 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       for (const v of variants) join(v, [e]);
       change.set(e.id, { ...change.get(e.id), summary: `${e.summary} Also released: ${variants.map((v) => v.title.replace(HUB, '')).join(', ')}.`.trim() });
     }
+    const sources = [...new Set(list.map((e) => e.source))];
+    // launches on the lab's own platform, by the marks of their whole title
+    const launches = new Map<string, Entry[]>();
+    for (const e of list) if (titleOf(e) !== e.title) for (const [mark] of marks({ ...e, type: 'api' })) add(launches, mark, e, MANY);
+    // "Composer 3 in Cursor" is the line about "Introducing Composer 3 in Cursor",
+    // so it has the marks of that launch too
+    const marked = (e: Entry, given?: readonly string[]): [mark: string, days: number][] => {
+      if (launches.size > 0) for (const [mark, days] of marks(e, sources)) {
+        const launch = launches.get(mark)?.find((x) => Math.abs(x.published - e.published) <= days * DAY);
+        if (launch) return [...marks(e, given), ...marks({ ...e, title: launch.title, type: 'model' }, given)];
+      }
+      return marks(e, given);
+    };
     const kept: Entry[] = [];
     const place = new Map<Entry, number>();
     // the entries that stand under each mark, by their place in `kept`
@@ -546,7 +569,7 @@ export function resolve(entries: readonly Entry[]): Entry[] {
     const put = (e: Entry, n: number): void => {
       kept[n] = e;
       place.set(e, n);
-      for (const [mark] of marks(e)) {
+      for (const [mark] of marked(e)) {
         const there = under.get(mark) ?? [];
         let i = there.length;
         while (i > 0 && (there[i - 1]?.n ?? 0) > n) i -= 1;
@@ -554,7 +577,6 @@ export function resolve(entries: readonly Entry[]): Entry[] {
         under.set(mark, there);
       }
     };
-    const sources = [...new Set(list.map((e) => e.source))];
     let passed = 0;
     let from = 0;
     for (const e of list) {
@@ -565,7 +587,7 @@ export function resolve(entries: readonly Entry[]): Entry[] {
         if (kept[n] === x) from = Math.max(from, n + 1);
       }
       let n = -1;
-      for (const [mark, days] of marks(e, sources)) {
+      for (const [mark, days] of marked(e, sources)) {
         const there = under.get(mark) ?? [];
         let last = there.at(-1);
         // one that is replaced or too far off now is so for every later entry

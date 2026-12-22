@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { classify } from '../src/classify.ts';
 import { FAMILIES, PRODUCTS, topics } from '../src/families.ts';
 import { atom, feedItems, rss } from '../src/feeds.ts';
 import { applyFilters, countOptions, parseFilters, resolve, topicOptions, toQuery, unknownFilter, without } from '../src/filter.ts';
@@ -328,6 +329,34 @@ test('a launch post and the note that it is available are one announcement', () 
   const both = (a, b) => resolve([entry({ lab: 'anthropic', source: 'anthropic-articles', title: a, published: NOW }), entry({ lab: 'anthropic', source: 'anthropic-changelog', title: b, published: NOW - 3600 })]).length;
   assert.equal(both('Introducing Claude Harbor', 'Claude Harbor is now available in beta'), 1);
   assert.equal(both('Introducing Claude Harbor', 'Claude Harbor connectors are now available'), 2);
+});
+
+test("a launch that is also on the lab's own platform is one new model", () => {
+  // newest first, each with the type that the site gives it
+  const listed = (...list) => resolve(list.map(([id, title, days]) => {
+    const source = SOURCES.find((s) => s.id === id);
+    const e = entry({ lab: source.lab, source: id, title, published: NOW - days * 86400 });
+    return { ...e, ...classify(e, source) };
+  })).map((e) => `${e.type}: ${e.title}`);
+  const google = (second, first) => listed(['google-models', second, 0], ['google-models', first, 2]);
+  assert.deepEqual(google('Introducing Gemini 5 Flash on Vertex AI', 'Introducing Gemini 5 Flash'), ['model: Introducing Gemini 5 Flash']);
+  assert.deepEqual(google('Introducing Gemini Titanium, now available on Vertex AI', 'Introducing Gemini Titanium'), ['model: Introducing Gemini Titanium']);
+  assert.deepEqual(google('Introducing Gemini Titanium, generally available on Vertex AI', 'Introducing Gemini Titanium'), ['model: Introducing Gemini Titanium']);
+  assert.equal(google('Gemini 5 Flash: Fast and cheap, now on Vertex AI', 'Introducing Gemini 5 Flash').length, 1);
+  assert.deepEqual(listed(['mistral-news', 'Introducing Mistral Small 5 on Mistral Cloud', 0], ['mistral-hub-mistralai', 'Mistral Small 5 weights on Hugging Face', 40]), ['model: Introducing Mistral Small 5 on Mistral Cloud']);
+  // another source's line about the launch is part of it, whichever came first
+  const launch = ['cursor-blog', 'Introducing Composer 3 in Cursor'];
+  const line = ['cursor-changelog', 'Composer 3 in Cursor'];
+  assert.deepEqual(listed([...launch, 0], [...line, 2]), ['model: Introducing Composer 3 in Cursor']);
+  assert.deepEqual(listed([...line, 0], [...launch, 2]), ['model: Composer 3 in Cursor']);
+  const same = 'Introducing Phi-5 with fast mode in Microsoft Foundry';
+  assert.deepEqual(listed(['microsoft-foundry', same, 0], ['microsoft-source', same, 0]), [`model: ${same}`]);
+  const three = [['google-models', 'Introducing Gemini 5 Flash'], ['google-models', 'Introducing Gemini 5 Flash on Vertex AI'], ['google-keyword-developers', 'Gemini 5 Flash on Vertex AI']];
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    assert.deepEqual(listed(...order.map((i, days) => [...three[i], days])), ['model: Introducing Gemini 5 Flash'], order.join());
+  }
+  // where to find the model stays news of its own, of another type
+  assert.deepEqual(google('Gemini 5 Flash is now available on Vertex AI', 'Introducing Gemini 5 Flash'), ['api: Gemini 5 Flash is now available on Vertex AI', 'model: Introducing Gemini 5 Flash']);
 });
 
 test('variants uploaded on one day are one release that lists them', () => {

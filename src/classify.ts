@@ -1,4 +1,4 @@
-import { modelIn } from './families.ts';
+import { FAMILIES, modelIn } from './families.ts';
 import { LAB_BY_ID } from './labs.ts';
 import type { EntryType, RawItem, Source, Stage, Weights } from './types.ts';
 
@@ -34,6 +34,16 @@ const RELEASE = /\b(?:introduc\w+|announc\w+|launch\w*|releas\w+|meet|unveil\w*|
 
 /** Someone else's platform, so the news is where to find the model. */
 const PLATFORM = /\b(?:on|in|to|from) (?:microsoft|aws|the eu\b|azure|foundry|amazon bedrock|github|gemini enterprise|vertex|google cloud|openrouter|snowflake|databricks|oracle|mistral cloud|vercel|cursor)\b/i;
+
+/** The platforms above that belong to a lab on this site. Amazon skips the whole
+ *  test instead, because its feed has many posts about a region. */
+const OWN_PLATFORM: Readonly<Record<string, RegExp>> = { cursor: /cursor/i, google: /gemini enterprise|google cloud|vertex/i, microsoft: /azure|foundry|github|microsoft/i, mistral: /mistral cloud/i, snowflake: /snowflake/i };
+/** What a model's name can go on with: "Gemini 5" with " Flash-Lite", "Arctic"
+ *  with " Embed 3". */
+const NAME_REST = /^(?:-[\w.]+| (?:(?=[\w.]*\d)[\w.]+|argon|asr|audio|base|carbon|code|creative|cyber|deep|duplex|embed|embedding|er|experimental|extended|family|fast|flash|hydrogen|image|instruct|large|lite|live|max|medium|mini|models?|multimodal|nano|native|navigate|neon|omni|preview|pro|realtime|reasoning|series|small|think|thinking|titanium|transcribe|translate|tts|turbo|ultra|video|vision|xs|[sml])\b)*/i;
+/** What stands right before a model that is launched: "Introducing", "Microsoft
+ *  launches the", "Announcing our new image model,". */
+const LAUNCHES = /\b(?:introduc\w+|announc\w+|launch\w*|releas\w+|meet|unveil\w*|debut\w*|previewing|new model):?(?: (?:the|our|an?|\S*[’']s)(?: (?:[\w-]*new(?:est)?|first|latest|(?:[\w-]+,? ){1,5}model[,:]?))?)?$/i;
 
 /** News about a model that is already out. */
 const UPKEEP = /\bpric(?:e|es|ing)\b|\b(?:rate|usage) limits?\b|\bservice tier\b|\bunder the hood\b|\b(?:ultra)?fast mode\b|\brouting\b|\badds\b|\b(?:API|language) support\b|\boutput formats?\b|\btraining code\b/i;
@@ -75,6 +85,36 @@ function nameIn(lab: string, title: string): { name: string; index: number } | n
   return own;
 }
 
+const firstWord = (name: string): string => name.toLowerCase().split(/[ -]/, 1)[0] ?? '';
+const OWN_WORDS: ReadonlySet<string> = new Set(FAMILIES.map((f) => `${f.lab} ${firstWord(f.name)}`));
+/** Whether a name is one of the lab's own. A version that is not listed yet
+ *  counts too: "Gemini 5". */
+const isOwn = (lab: string, name: string): boolean => modelIn(lab, name) !== null || OWN_WORDS.has(`${lab} ${firstWord(name)}`);
+
+/** A title that launches one of the lab's models on the lab's own platform, cut
+ *  before that platform: "Introducing Composer 3" for "Introducing Composer 3, now
+ *  available in Cursor". Null for every other title. That can be about a part of
+ *  the model, "Introducing Gemini 5 Batch API on Vertex AI", or about where to find
+ *  it, "Composer 3 is now available in Cursor". */
+export function launchAtHome(lab: string, title: string): string | null {
+  const at = PLATFORM.exec(title);
+  const name = at && OWN_PLATFORM[lab]?.test(at[0]) ? nameIn(lab, title) : null;
+  if (!at || !name || name.index > at.index || !isOwn(lab, name.name)) return null;
+  const before = title.slice(0, name.index).replace(LAB_BY_ID.get(lab)?.name ?? '', '').trim();
+  // the pattern of a family can take in the word after the name: "Gemini 4 Live and"
+  const own = name.name.replace(/ (?:and|with|generally|&|\()$/i, '');
+  const after = title.slice(name.index + own.length, at.index);
+  const more = NAME_REST.exec(after)?.[0] ?? '';
+  const rest = after.slice(more.length).trim();
+  const launch = LAUNCHES.test(before) && !/\b(?:behind|how|why)\b/i.test(before)
+    // another word after the name makes the title about a part
+    ? /^(?:$|[^\w\s’']|(?:and|as|for|ga|in|now|on|to|with)\b|(?:[\w-]+ ){1,2}models?\b)/i.test(rest)
+    // "Mistral Small 5 released on ...", "MAI Image 3: Frontier quality in ...", but
+    // not "MAI Image 3: now in ..."
+    : before === '' && (/^released\b/i.test(rest) || (/\d/.test(own + more) && /^[:：—–-]\s*(?!(?:available|coming|generally|how|in|live|now|on|out|what|why)\b)\S/i.test(rest)));
+  return launch ? title.slice(0, at.index).replace(/,? (?:now )?(?:(?:generally )?available )?$/i, '') : null;
+}
+
 /** Whether a text is a model's name and at most three more words. */
 const bare = (lab: string, text: string): boolean => {
   const name = nameIn(lab, text);
@@ -90,7 +130,7 @@ function typeOf(item: RawItem, source: Source): EntryType {
   if (!retired && (source.type === 'api' || source.type === 'product' || name || /\blower (?:prices|pricing)\b/i.test(t)) && PRICING.test(t)) return 'pricing';
   if (!name && (DEAL.test(t) || JOINS.test(t))) return 'company';
   if (name && !retired && !UPKEEP.test(t) && !AROUND.test(t)) {
-    if (PLATFORM.test(t) && source.lab !== 'amazon') return 'api';
+    if (PLATFORM.test(t) && source.lab !== 'amazon') return launchAtHome(source.lab, t) ? 'model' : 'api';
     // "Claude Mythos 5 is now available in Claude Security"
     if (/\bnow available (?:in|on)\b/i.test(t)) return source.type === 'api' ? 'api' : 'product';
     const before = t.slice(0, name.index).replace(LAB_BY_ID.get(source.lab)?.name ?? '', '');
