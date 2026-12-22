@@ -81,6 +81,10 @@ test('uploaded weights settle the announcement and do not repeat it', () => {
     entry({ id: 'flash', lab: 'minimax', source: 'minimax-models', type: 'model', weights: 'closed', title: 'MiniMax M5 Flash', published: NOW - 17 * 86400 }),
   ]);
   assert.deepEqual(r.map((e) => `${e.id}:${e.weights}`), ['m5:open', 'late:open', 'h4:open', 'flash:closed']);
+  // a title can name a sibling before the model itself
+  const both = entry({ id: 'both', lab: 'minimax', source: 'minimax-models', type: 'model', title: 'MiniMax M6 Flash and MiniMax M6', published: NOW });
+  const h6 = entry({ ...hub, id: 'h6', title: 'MiniMax M6 weights on Hugging Face', published: NOW - 2 * 86400 });
+  assert.deepEqual(resolve([both, h6]).map((e) => `${e.id}:${e.weights}`), ['both:open']);
 });
 
 test('feeds and pages escape what a source sends', () => {

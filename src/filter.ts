@@ -320,12 +320,14 @@ const unstaged = (name: string): string => name.replace(/ (?:preview|beta|experi
 
 const SIBLING = /^(?:flash|max|plus|turbo|pro|lite|mini|nano|ultra|omni|realtime|live|tts|asr|coder|code|vl|image|video|audio|embedding|livetranslate|character|highspeed|preview|next|math|ocr|vision|small|large|open|\d+)$/;
 
-/** Whether the text names this model and not a sibling of it. */
+/** Whether the text names this model, anywhere, and not a sibling of it. */
 function names(text: string, name: string): boolean {
   if (!name) return false;
-  const at = ` ${text} `.indexOf(` ${name} `);
-  if (at < 0) return false;
-  return !SIBLING.test(text.slice(at + name.length).trim().split(' ')[0] ?? '');
+  const padded = ` ${text} `;
+  for (let at = padded.indexOf(` ${name} `); at >= 0; at = padded.indexOf(` ${name} `, at + 1)) {
+    if (!SIBLING.test(text.slice(at + name.length).trim().split(' ')[0] ?? '')) return true;
+  }
+  return false;
 }
 
 const sizes = (title: string): string[] => fold(title).match(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu) ?? [];
