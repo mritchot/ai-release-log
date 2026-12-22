@@ -88,6 +88,18 @@ test('two changelog lines of one day that start alike are both kept, and a row u
   assert.deepEqual(await read(2, 'dialog', 'thinking'), ['old dialog', 'thinking']);
 });
 
+test('a release links to its main repository, also after that leaves the list', async () => {
+  const env = database();
+  const lists = [['Ling-9-flash-FP8'], ['Ling-9-flash', 'Ling-9-flash-FP8'], ['Ling-9-flash-GGUF', 'Ling-9-flash'], ['Ling-9-flash-GGUF']];
+  const links = [];
+  for (const [i, names] of lists.entries()) {
+    serve({ [HUB]: names.map((name) => upload(name, '12-16')) });
+    await collectAll(env, NOW + i * 3600, Infinity);
+    links.push(...env.rows('SELECT url FROM entries').map((r) => r.url.split('/').pop()));
+  }
+  assert.deepEqual(links, ['Ling-9-flash-FP8', 'Ling-9-flash', 'Ling-9-flash', 'Ling-9-flash']);
+});
+
 /** A feed whose entries have a day or a month as the title. */
 const dated = (entries) => `<rss>${entries.map(([label, day, title]) => `<item><title>${label}</title><link>/a</link><pubDate>${day} Dec 2026 10:00:00 GMT</pubDate><description><![CDATA[<h2>${title}</h2><p>Text.</p>]]></description></item>`).join('')}</rss>`;
 
@@ -106,6 +118,7 @@ test('a reworded title keeps its row in a changelog dated by when an entry was f
   await read(9, [['December 2026', 9, 'Laguna S.3 is here'], ['December 3, 2026', 3, 'Laguna XS.3 is open'], m2]);
   const rest = [['December 2026', 16, 'Laguna S.3 is here in preview'], ['December 3, 2026', 3, 'Laguna XS.3 is now open'], m2];
   assert.deepEqual(await read(16, rest), ['Laguna M.2 is now available in the API: 1', 'Laguna XS.3 is now open: 8', 'Laguna S.3 is here in preview: 9']);
+  assert.match(env.rows("SELECT url FROM entries WHERE title LIKE 'Laguna S.3%'")[0].url, /#:~:text=.*in%20preview$/);
   // a title used before is a new entry when both are listed
   assert.equal((await read(17, [['December 17, 2026', 17, m2[2]], ...rest])).length, 4);
 });

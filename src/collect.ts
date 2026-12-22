@@ -116,11 +116,11 @@ export function toEntry(raw: RawItem, source: Source, now: number, lastOk: numbe
  *  new release. This leaves those out. A repository older than the last read
  *  may have been private until now, so its age alone does not make it one of
  *  the rest. `listed` has the id of every release on the list. */
-export function newUploads(entries: readonly Entry[], items: readonly RawItem[], stored: readonly { id: string; title: string }[], lastOk: number, listed: ReadonlySet<string>): Entry[] {
-  const known = new Set(stored.map((r) => r.id));
+export function newUploads(entries: readonly Entry[], items: readonly RawItem[], stored: readonly { id: string; url: string; title: string }[], lastOk: number, listed: ReadonlySet<string>): Entry[] {
+  const known = new Map(stored.map((r) => [r.id, r.url]));
   const label = (title: string): string => title.replace(/ weights on Hugging Face$/, '').toLowerCase().replace(/ /g, '-');
   const gone = new Set(stored.filter((r) => !listed.has(r.id)).map((r) => label(r.title)));
-  return entries.filter((e, i) => {
+  const kept = entries.filter((e, i) => {
     if (known.has(e.id)) return true;
     // a release that is still on the list already holds its later formats, so
     // the same title there is another release
@@ -136,6 +136,11 @@ export function newUploads(entries: readonly Entry[], items: readonly RawItem[],
       if (known.has(id) && !listed.has(id)) return false;
     }
     return true;
+  });
+  // the main repository has the shortest name, and is the first to leave
+  return kept.map((e) => {
+    const url = known.get(e.id);
+    return url !== undefined && url.length <= e.url.length ? { ...e, url } : e;
   });
 }
 
@@ -296,7 +301,7 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   if (items.length === 0 && !source.dateFirstSeen && parsed.some(inTime) && accept(parsed, { ...source, keep: undefined }, now).length === 0) throw new Error('no announcement passed the checks');
   let entries = items.map((i) => toEntry(i, source, now, lastOk));
   if (lastOk !== null && items.some((i) => i.key)) {
-    const { results } = await env.DB.prepare('SELECT id, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; title: string; published: number }>();
+    const { results } = await env.DB.prepare('SELECT id, url, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; url: string; title: string; published: number }>();
     // only the Hugging Face lists have both
     entries = source.openWeights && source.dateFirstSeen ? newUploads(entries, items, results, lastOk, new Set(parsed.map((i) => idOf(i, source)))) : reworded(entries, results, items, source.dateFirstSeen ? LATE : 0);
   }
@@ -327,16 +332,16 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
     if (day > MAX_DAY + more) throw new Error(`${day} new entries in 24 hours`);
   }
 
-  // a later edit to a title or summary updates the row; the date stays, so an
-  // announcement never jumps back to the top
+  // a later edit to a title, summary, or address updates the row; the date
+  // stays, so an announcement never jumps back to the top
   const insert = env.DB.prepare(
     `INSERT INTO entries (id, lab, source, url, title, summary, published, has_time, type, stage, weights, first_seen, enriched, tags)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?15)
      ON CONFLICT (id) DO UPDATE SET
-       source = excluded.source, title = excluded.title,
+       source = excluded.source, url = excluded.url, title = excluded.title,
        summary = CASE WHEN excluded.summary = '' THEN summary ELSE excluded.summary END,
        type = excluded.type, stage = excluded.stage, weights = excluded.weights, tags = excluded.tags
-     WHERE source IN (SELECT value FROM json_each(?14)) AND (source <> excluded.source OR title <> excluded.title OR type <> excluded.type OR stage IS NOT excluded.stage
+     WHERE source IN (SELECT value FROM json_each(?14)) AND (source <> excluded.source OR url <> excluded.url OR title <> excluded.title OR type <> excluded.type OR stage IS NOT excluded.stage
        OR weights IS NOT excluded.weights OR tags <> excluded.tags OR (excluded.summary <> '' AND summary <> excluded.summary))`,
   );
   const rows = entries.map((e) =>
