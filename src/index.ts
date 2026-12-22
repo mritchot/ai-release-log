@@ -78,7 +78,6 @@ async function fresh(env: Env): Promise<Data> {
 
 const lastCheck = (states: Map<string, SourceState>): number | null => Math.max(0, ...[...states.values()].map((s) => s.lastOk ?? 0)) || null;
 
-/** Answers 304 when the reader already has this body. */
 /** The cron of the daily run: the alert for broken sources, the Thursday
  *  report and pruning of old visits. 01:00 UTC is 09:00 in Singapore. */
 const DAILY = '0 1 * * *';
@@ -159,6 +158,7 @@ async function statsHost(request: Request, env: Env, url: URL, site: string): Pr
   return new Response(request.method === 'HEAD' ? null : renderStats(stats, traffic, now, site), { headers: { ...html, 'set-cookie': ownVisitCookie(site) } });
 }
 
+/** Answers 304 when the reader already has this body. */
 function respond(request: Request, body: string, type: string, maxAge: number, status = 200): Response {
   const etag = `W/"${hash(body)}"`;
   const headers = { ...SECURITY, 'content-type': `${type}; charset=utf-8`, 'cache-control': `public, max-age=${maxAge}`, etag };

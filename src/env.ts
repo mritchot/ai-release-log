@@ -13,7 +13,7 @@ export interface Env {
   VISITOR_SALT?: string;
   /** The Cloudflare Access team domain, such as "name.cloudflareaccess.com". Unset, the stats page answers 404. */
   ACCESS_TEAM_DOMAIN?: string;
-  /** The Application Audience tag of the Access application on /stats/. */
+  /** The Application Audience tag of the Access application on stats.aireleaselog.com. */
   ACCESS_AUD?: string;
   /** Page views counted per client a minute. Unset, every view is counted. */
   HIT_LIMIT?: RateLimit;
