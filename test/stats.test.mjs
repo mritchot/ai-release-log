@@ -114,7 +114,7 @@ test('one address, or one IPv6 /64, adds ten visitors a day at most, whatever us
   }
   // the ten go on counting on other pages, and an eleventh does not start
   assert.deepEqual([await visit('203.0.113.7', 'UA 4', { path: '/labs/' }), await visit('203.0.113.7', 'UA 11', { path: '/labs/' })], [1, 0]);
-  // another address, the next day and a feed service's count have their own
+  // another address, the next day, and a feed service's count have their own
   assert.equal(await visit('203.0.113.8', 'UA 11'), 1);
   assert.equal(await visit('203.0.113.7', 'UA 11', { ts: NOW + DAY }), 1);
   assert.equal(await visit('203.0.113.7', 'UA 11', { kind: 'feed', browser: 'Feedly', subscribers: 12 }), 1);

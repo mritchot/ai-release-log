@@ -362,7 +362,7 @@ export function parseHit(body: string): Pick<Visit, 'kind' | 'path' | 'referrer'
   return filtered === null ? { kind: 'page', path, referrer: params.get('r') || null } : { kind: 'filter', path, referrer: null };
 }
 
-/** Sixteen hex characters of SHA-256 over the secret, the UTC day and the
+/** Sixteen hex characters of SHA-256 over the secret, the UTC day, and the
  *  client's address, then sixteen that also take in the user agent. So the
  *  visitors of one address have codes that start alike. The day rotates both
  *  every 24 hours, so a code cannot be followed across days or turned back
