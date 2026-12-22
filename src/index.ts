@@ -222,7 +222,8 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** The main site's pages and feeds, answered from Workers Cache for as long
- *  as their cache-control allows. */
+ *  as their cache-control allows. An answer goes to later readers too, so a
+ *  redirect names a path alone: the origin could hold one reader's port. */
 async function page(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const origin = env.SITE_URL.replace(/\/$/, '');
@@ -234,7 +235,7 @@ async function page(request: Request, env: Env): Promise<Response> {
     const [, kind, id = '', slash] = topic;
     const lab = kind === 'labs' && SOURCES.some((s) => s.lab === id) ? LAB_BY_ID.get(id) : undefined;
     const family = kind === 'models' ? FAMILY_BY_ID.get(id) : undefined;
-    if ((lab || family) && !slash) return new Response(null, { status: 301, headers: { ...SECURITY, location: `${url.origin}${url.pathname}/` } });
+    if ((lab || family) && !slash) return new Response(null, { status: 301, headers: { ...SECURITY, location: `${url.pathname}/` } });
     if (lab) return respond(request, renderLab(lab, (await load(env)).entries), 'text/html', 60);
     if (family) return respond(request, renderModel(family, (await load(env)).entries), 'text/html', 60);
   }
@@ -276,7 +277,7 @@ async function page(request: Request, env: Env): Promise<Response> {
     case '/contact':
     case '/labs':
     case '/feeds':
-      return new Response(null, { status: 301, headers: { ...SECURITY, location: `${url.origin}${url.pathname}/` } });
+      return new Response(null, { status: 301, headers: { ...SECURITY, location: `${url.pathname}/` } });
     case '/robots.txt':
       return respond(request, `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`, 'text/plain', 3600);
     case '/sitemap.xml':

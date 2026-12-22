@@ -43,7 +43,7 @@ test('a lab or model address without its final slash moves to the one with it', 
   for (const path of [...new Set(SOURCES.map((s) => `/labs/${s.lab}`)), ...FAMILIES.map((f) => `/models/${f.id}`)]) {
     const answer = await get(path);
     assert.equal(answer.status, 301, path);
-    assert.equal(answer.headers.get('location'), `https://aireleaselog.com${path}/`);
+    assert.equal(answer.headers.get('location'), `${path}/`, 'a stored answer names no origin');
   }
   // an id that is not in the map is not found, without a read of the database
   const { Site: Fresh } = await import('../src/index.ts?ids');
@@ -149,7 +149,7 @@ test('static files get the security headers the Worker sends, and so do its redi
   const www = await worker.fetch(new Request('https://www.aireleaselog.com/labs/?lab=openai'), { SITE_URL: 'https://aireleaselog.com' }, {});
   const slash = await get('/labs');
   const lab = await get('/labs/openai');
-  for (const [res, location] of [[www, 'https://aireleaselog.com/labs/?lab=openai'], [slash, 'https://aireleaselog.com/labs/'], [lab, 'https://aireleaselog.com/labs/openai/']]) {
+  for (const [res, location] of [[www, 'https://aireleaselog.com/labs/?lab=openai'], [slash, '/labs/'], [lab, '/labs/openai/']]) {
     assert.equal(res.status, 301);
     assert.equal(res.headers.get('location'), location);
     for (const name of security) assert.equal(res.headers.get(name), sent.get(name), `${location} ${name}`);
