@@ -39,10 +39,10 @@ test('a new size of a known model appears, though its repository is older than t
   serve({ [HUB]: [upload('Ling-9-35B', '11-20')] });
   await collectAll(env, NOW, Infinity);
   serve({ [HUB]: [upload('Ling-9-400B-FP8', '12-16'), upload('Ling-9-35B', '11-20')] });
-  await collectAll(env, NOW + 900, Infinity);
+  await collectAll(env, NOW + 3600, Infinity);
   assert.deepEqual(env.rows('SELECT title, published FROM entries ORDER BY published'), [
     { title: 'Ling 9 35B weights on Hugging Face', published: Date.UTC(2026, 10, 20) / 1000 },
-    { title: 'Ling 9 400B weights on Hugging Face', published: NOW + 900 },
+    { title: 'Ling 9 400B weights on Hugging Face', published: NOW + 3600 },
   ]);
 });
 
@@ -65,11 +65,11 @@ test('the rest of a release stays out when its first uploads leave the list, how
   const lists = [[ring], [ring, upload('Ling-9-70B', '12-03'), upload('Ling-9-35B', '12-01')], [ring, upload('Ling-9-70B', '12-03')], [upload('Ling-9-35B-GGUF', '12-16'), ring]];
   for (const [i, list] of lists.entries()) {
     serve({ [HUB]: list });
-    await collectAll(env, NOW + i * 900, Infinity);
+    await collectAll(env, NOW + i * 3600, Infinity);
   }
   assert.deepEqual(env.rows('SELECT title, published FROM entries ORDER BY published'), [
     { title: 'Ring 9 mini weights on Hugging Face', published: Date.UTC(2026, 11, 10) / 1000 },
-    { title: 'Ling 9 weights on Hugging Face', published: NOW + 900 },
+    { title: 'Ling 9 weights on Hugging Face', published: NOW + 3600 },
   ]);
 });
 
@@ -247,26 +247,26 @@ const launches = (n, name) => Array.from({ length: n }, (_, i) => [`Introducing 
 
 test('a source adds 60 announcements in any 24 hours, however many reads it takes', async () => {
   const env = database();
-  const read = async (minutes, list) => {
+  const read = async (hours, list) => {
     serve({ [OPENAI]: feed(list) });
-    await collectAll(env, NOW + minutes * 60, Infinity);
+    await collectAll(env, NOW + hours * 3600, Infinity);
     return [env.rows('SELECT count(*) AS n FROM entries')[0].n, env.rows("SELECT error FROM source_state WHERE source = 'openai-news'")[0].error];
   };
   // the first read does not count
   assert.deepEqual(await read(0, launches(100, 'alpha')), [100, null]);
-  assert.deepEqual(await read(15, launches(35, 'beta')), [135, null]);
-  assert.deepEqual(await read(30, launches(25, 'gamma')), [160, null]);
-  assert.deepEqual(await read(45, launches(1, 'delta')), [160, '61 new entries in 24 hours']);
-  assert.deepEqual(await read(60, launches(25, 'gamma')), [160, null]);
-  assert.deepEqual(await read(15 + 24 * 60, launches(35, 'delta')), [195, null]);
+  assert.deepEqual(await read(1, launches(35, 'beta')), [135, null]);
+  assert.deepEqual(await read(2, launches(25, 'gamma')), [160, null]);
+  assert.deepEqual(await read(3, launches(1, 'delta')), [160, '61 new entries in 24 hours']);
+  assert.deepEqual(await read(4, launches(25, 'gamma')), [160, null]);
+  assert.deepEqual(await read(25, launches(35, 'delta')), [195, null]);
   // ten days without a good read let 50 more through, and the next read goes on
   serve({});
   await collectAll(env, NOW + 2 * 86400, Infinity);
-  assert.deepEqual(await read(11 * 24 * 60 + 15, launches(85, 'epsilon')), [280, null]);
-  assert.deepEqual(await read(11 * 24 * 60 + 30, launches(10, 'zeta')), [290, null]);
+  assert.deepEqual(await read(11 * 24 + 1, launches(85, 'epsilon')), [280, null]);
+  assert.deepEqual(await read(11 * 24 + 2, launches(10, 'zeta')), [290, null]);
   // two days let 10 more through, and all of them count
-  assert.deepEqual(await read(13 * 24 * 60 + 120, launches(50, 'eta')), [340, null]);
-  assert.deepEqual(await read(13 * 24 * 60 + 180, launches(11, 'theta')), [340, '61 new entries in 24 hours']);
+  assert.deepEqual(await read(13 * 24 + 2, launches(50, 'eta')), [340, null]);
+  assert.deepEqual(await read(13 * 24 + 3, launches(11, 'theta')), [340, '61 new entries in 24 hours']);
 });
 
 test('two sources of one lab cannot pass announcements on to get round the limit', async () => {
@@ -276,9 +276,9 @@ test('two sources of one lab cannot pass announcements on to get round the limit
   await collectAll(env, NOW, Infinity);
   for (let i = 1; i <= 10; i += 1) {
     serve({ [NOTES]: feed(launches(30, `beta${i}`)) });
-    await collectAll(env, NOW + i * 1800, Infinity);
+    await collectAll(env, NOW + i * 7200, Infinity);
     serve({ [OPENAI]: feed(launches(30, `beta${i}`)) });
-    await collectAll(env, NOW + i * 1800 + 900, Infinity);
+    await collectAll(env, NOW + i * 7200 + 3600, Infinity);
   }
   assert.ok(env.rows('SELECT count(*) AS n FROM entries')[0].n <= 1 + 2 * 60);
 });
@@ -290,7 +290,7 @@ test('a first read keeps the newest 500 announcements, and the rest do not come 
   await collectAll(env, NOW, Infinity);
   assert.equal(env.rows('SELECT count(*) AS n FROM entries')[0].n, 500);
   serve({ [OPENAI]: feed([...launches(1, 'beta'), ...list]) });
-  await collectAll(env, NOW + 900, Infinity);
+  await collectAll(env, NOW + 3600, Infinity);
   assert.deepEqual(env.rows("SELECT ok, (SELECT count(*) FROM entries) AS n FROM source_state WHERE source = 'openai-news'"), [{ ok: 1, n: 501 }]);
 });
 
@@ -302,7 +302,7 @@ test('a page gives its newest 2,000 items', async () => {
   await collectAll(env, NOW, Infinity);
   assert.deepEqual(env.rows("SELECT ok, items FROM source_state WHERE source = 'openai-news'"), [{ ok: 1, items: 0 }]);
   serve({ [OPENAI]: older + feed(stories.slice(1)) });
-  await collectAll(env, NOW + 900, Infinity);
+  await collectAll(env, NOW + 3600, Infinity);
   assert.deepEqual(env.rows("SELECT ok, items FROM source_state WHERE source = 'openai-news'"), [{ ok: 1, items: 1 }]);
 });
 
