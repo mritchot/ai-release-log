@@ -490,6 +490,54 @@ test('a count from a service without published addresses, on a feed it does not 
   assert.deepEqual(await figure(), [{ name: 'Feedly', n: 10_000_119 }, { name: 'Feedbin', n: 1 }, { name: 'The Old Reader', n: 1 }]);
 });
 
+test('a reader that holds the answer gets 304, and `Site` is always asked for the full one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
+  const asked = t.mock.method(Site.prototype, 'fetch');
+  const env = { DB: database().DB, SITE_URL };
+  const ask = (path, tag) => call(new Request(`${SITE_URL}${path}`, { headers: tag ? { 'if-none-match': tag } : {} }), env);
+  const full = await ask('/feed.xml');
+  const [etag, body] = [full.headers.get('etag'), await full.text()];
+  assert.match(etag, /^W\/"\w+"$/);
+  const strong = etag.slice(2);
+  for (const tag of [etag, strong, `"other", ${etag}`, `W/"other",${strong}, "more"`, '*']) {
+    const answer = await ask('/feed.xml', tag);
+    assert.deepEqual([answer.status, await answer.text(), answer.headers.get('etag'), answer.headers.get('cache-control')], [304, '', etag, full.headers.get('cache-control')], tag);
+  }
+  for (const tag of ['"other"', 'W/"other", "more"']) {
+    const answer = await ask('/feed.xml', tag);
+    assert.deepEqual([answer.status, await answer.text()], [200, body], tag);
+  }
+  // a page that does not exist stays a 404
+  assert.equal((await ask('/nope', '*')).status, 404);
+  // the cache in front of `Site` stores full answers only
+  for (const { arguments: [request] } of asked.mock.calls) assert.equal(request.headers.get('if-none-match'), null);
+});
+
+test('the last copy stands in when the database fails, and the next read that works replaces it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
+  const warned = t.mock.method(console, 'warn', () => {});
+  // an entry module of its own, so that no copy from another test is held
+  const { Site: Fresh } = await import('../src/index.ts?copy');
+  const db = database();
+  let down = true;
+  const DB = { prepare: (sql) => { if (down) throw new Error('no database'); return db.DB.prepare(sql); } };
+  const add = (id, title) => db.DB.prepare("INSERT INTO entries (id, lab, source, url, title, published, has_time, type, first_seen) VALUES (?1, 'openai', 'openai-news', ?2, ?3, 1, 1, 'model', 1)").bind(id, `https://openai.com/${id}`, title).run();
+  const titles = async () => [...(await (await new Fresh({}, { DB, SITE_URL }).fetch(new Request(SITE_URL))).text()).matchAll(/<h3 class="title"><a[^>]*>(.*?)</g)].map((m) => m[1]);
+  await add('a', 'First');
+  // with no copy yet, the failure goes out
+  await assert.rejects(titles(), /no database/);
+  down = false;
+  assert.deepEqual(await titles(), ['First']);
+  // the copy is reread after a minute
+  await add('b', 'Second');
+  down = true;
+  t.mock.timers.tick(61_000);
+  assert.deepEqual(await titles(), ['First']);
+  assert.deepEqual(warned.mock.calls.map((c) => c.arguments), [['{"load":"no database"}']]);
+  down = false;
+  assert.deepEqual((await titles()).sort(), ['First', 'Second']);
+});
+
 test('a feed read with search words is counted under its filters alone', async () => {
   const db = database();
   const answer = await call(feed('/atom.xml?q=secret+words&lab=openai&weights=open'), { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' });
