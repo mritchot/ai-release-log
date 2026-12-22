@@ -262,11 +262,25 @@ test('stats: visitors once a day without crawler bursts, subscribers from servic
   const mail = await weeklyReport(env.DB, new Map(), NOW, 'https://x.test');
   assert.equal(mail.subject, 'AI Release Log: week to 2026-12-16');
   assert.match(mail.text, /Visitors, 7 days: 3 \(0 the week before\)\nVisitors, 30 days: 4 \(4 all time\)\n/);
-  assert.match(mail.text, /Feed subscribers: 14 \(901 a week before\)|Feed subscribers: 14 \(yesterday\)/);
+  assert.match(mail.text, /Feed subscribers: 14 \(yesterday\)\n/);
   assert.match(mail.text, /- 2026-12-16: 2\n/);
   assert.match(mail.text, /Reader apps\n- Feedly: 12\n- NetNewsWire: 2\n\nSOURCES\n/);
   assert.match(mail.text, /Every source is working\./);
   assert.match(mail.text, /Stats: https:\/\/stats\.x\.test\//);
+});
+
+test('yesterday\'s subscribers are compared with those of the day a week before, midnight to midnight', async () => {
+  const env = database();
+  const read = (ts, ip) => record(env.DB, 'salt', { ts: ts / 1000, kind: 'feed', path: '/feed.xml', referrer: null, browser: 'NetNewsWire', country: null }, ip, 'UA');
+  const figure = async () => /Feed subscribers: .+/.exec((await weeklyReport(env.DB, new Map(), NOW, 'https://x.test')).text)?.[0];
+  await read(Date.UTC(2026, 11, 16, 12), '1');
+  // a second before 9 December, and the first of the 10th
+  await read(Date.UTC(2026, 11, 9) - 1000, '2');
+  await read(Date.UTC(2026, 11, 10), '3');
+  assert.equal(await figure(), 'Feed subscribers: 1 (yesterday)');
+  await read(Date.UTC(2026, 11, 9), '4');
+  await read(Date.UTC(2026, 11, 10) - 1000, '5');
+  assert.equal(await figure(), 'Feed subscribers: 1 (2 a week before)');
 });
 
 test('crawlers stored under their own name and reads that name no reader are not subscribers', async () => {
