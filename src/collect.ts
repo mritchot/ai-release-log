@@ -12,6 +12,9 @@ const TIMEOUT_MS = 25_000;
 const MAX_BYTES = 4_000_000;
 /** Announcements older than this are left out of the first collection. */
 export const BACKFILL_DAYS = 180;
+/** How old a source's own date can be, in seconds, when the entry is new and
+ *  gets the time it was first seen. */
+const LATE = 60 * 86400;
 /** Pages read for a missing summary, per source and run. */
 const DESCRIBE_LIMIT = 12;
 /** Wait before a failed connection is tried once more. */
@@ -84,7 +87,7 @@ export function toEntry(raw: RawItem, source: Source, now: number, lastOk: numbe
   const item = { ...raw, title: cut(raw.title, 300), summary: cut(raw.summary, 300), tags: raw.tags.slice(0, 20).map((t) => cut(t, 100)) };
   // a day-only date can be ahead of UTC; never show a time to come
   let published = Math.min(item.published, now);
-  if (lastOk !== null && source.dateFirstSeen && item.published > now - 60 * 86400) {
+  if (lastOk !== null && source.dateFirstSeen && item.published > now - LATE) {
     // after an outage the item appeared at some point since the last check
     published = now - lastOk < 2 * 3600 ? now : Math.max(published, lastOk);
   }
@@ -140,26 +143,39 @@ const words = (title: string): Set<string> => new Set(title.toLowerCase().split(
 
 /** Changelogs without an address for each entry are told apart by date and
  *  title. When a lab rewords a title, this finds the stored row: gone from the
- *  same day of the same source, with at least half of its words in common.
+ *  same day of the same source, with at least half of its words in common. The
+ *  closest pairs go first, so a new line does not take the row of another.
+ *  `items` have the dates the source gives. A row dated by when it was first
+ *  seen can be up to `late` seconds newer.
  *  The entries come back with the stored ids. */
-export function reworded(entries: readonly Entry[], stored: readonly { id: string; title: string; published: number }[]): Entry[] {
+export function reworded(entries: readonly Entry[], stored: readonly { id: string; title: string; published: number }[], items: readonly Pick<RawItem, 'key' | 'published'>[] = entries, late = 0): Entry[] {
   const current = new Set(entries.map((e) => e.id));
   const known = new Set(stored.map((r) => r.id));
   const gone = stored.filter((r) => !current.has(r.id)).map((r) => ({ ...r, words: words(r.title) }));
-  return entries.map((e) => {
-    if (known.has(e.id)) return e;
+  const pairs: { e: Entry; id: string; score: number }[] = [];
+  entries.forEach((e, i) => {
+    if (known.has(e.id)) return;
+    const { key = '', published } = items[i] ?? { published: e.published };
+    // an entry under a month has the day of its last edit, so its row can have
+    // any day of that month; a row read before its day began has the time of
+    // the read
+    const from = /^[a-z]+-\d{4}-/.test(key) ? Date.parse(isoDay(published).slice(0, 7)) / 1000 : published - 86399;
     const a = words(e.title);
-    let best = -1;
-    let score = 0.5;
-    gone.forEach((r, i) => {
-      if (r.published !== e.published) return;
+    for (const r of gone) {
+      if (r.published < from || r.published > published + late) continue;
       const shared = [...a].filter((w) => r.words.has(w)).length;
-      const s = shared / (a.size + r.words.size - shared);
-      if (s >= score) [best, score] = [i, s];
-    });
-    const [row] = best < 0 ? [] : gone.splice(best, 1);
-    return row ? { ...e, id: row.id } : e;
+      const score = shared / (a.size + r.words.size - shared);
+      if (score >= 0.5) pairs.push({ e, id: r.id, score });
+    }
   });
+  const ids = new Map<Entry, string>();
+  const taken = new Set<string>();
+  for (const { e, id } of pairs.sort((a, b) => b.score - a.score)) {
+    if (ids.has(e) || taken.has(id)) continue;
+    ids.set(e, id);
+    taken.add(id);
+  }
+  return entries.map((e) => ({ ...e, id: ids.get(e) ?? e.id }));
 }
 
 async function read(res: Response): Promise<string> {
@@ -281,7 +297,8 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   let entries = items.map((i) => toEntry(i, source, now, lastOk));
   if (lastOk !== null && items.some((i) => i.key)) {
     const { results } = await env.DB.prepare('SELECT id, title, published FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; title: string; published: number }>();
-    entries = source.dateFirstSeen ? newUploads(entries, items, results, lastOk, new Set(parsed.map((i) => idOf(i, source)))) : reworded(entries, results);
+    // only the Hugging Face lists have both
+    entries = source.openWeights && source.dateFirstSeen ? newUploads(entries, items, results, lastOk, new Set(parsed.map((i) => idOf(i, source)))) : reworded(entries, results, items, source.dateFirstSeen ? LATE : 0);
   }
 
   // an address that two sources share belongs to the one listed first

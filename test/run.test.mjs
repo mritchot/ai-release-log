@@ -73,6 +73,37 @@ test('the rest of a release stays out when its first uploads leave the list, how
   ]);
 });
 
+/** A feed whose entries have a day or a month as the title. */
+const dated = (entries) => `<rss>${entries.map(([label, day, title]) => `<item><title>${label}</title><link>https://docs.poolside.ai/release-notes/models#a</link><pubDate>${day} Dec 2026 10:00:00 GMT</pubDate><description><![CDATA[<h2>${title}</h2><p>Text.</p>]]></description></item>`).join('')}</rss>`;
+
+test('a reworded title keeps its row in a changelog dated by when an entry was first seen', async () => {
+  const env = database();
+  const read = async (day, entries) => {
+    serve({ 'https://docs.poolside.ai/release-notes/models/rss.xml': dated(entries) });
+    await collectAll(env, NOW + (day - 17) * 86400, Infinity);
+    return env.rows('SELECT title, published FROM entries ORDER BY published, title').map((r) => `${r.title}: ${new Date(r.published * 1000).getUTCDate()}`);
+  };
+  const m2 = ['December 1, 2026', 1, 'Laguna M.2 is now available in the API'];
+  await read(7, [['December 1, 2026', 1, 'Laguna M.2 is available in the API']]);
+  assert.deepEqual(await read(8, [m2]), ['Laguna M.2 is now available in the API: 1']);
+  // one entry is older than the day it was first seen; the other is under a
+  // month, and the feed gives it the day of its last edit
+  await read(9, [['December 2026', 9, 'Laguna S.3 is here'], ['December 3, 2026', 3, 'Laguna XS.3 is open'], m2]);
+  const rest = [['December 2026', 16, 'Laguna S.3 is here in preview'], ['December 3, 2026', 3, 'Laguna XS.3 is now open'], m2];
+  assert.deepEqual(await read(16, rest), ['Laguna M.2 is now available in the API: 1', 'Laguna XS.3 is now open: 8', 'Laguna S.3 is here in preview: 9']);
+  // a title used before is a new entry when both are listed
+  assert.equal((await read(17, [['December 17, 2026', 17, m2[2]], ...rest])).length, 4);
+});
+
+test('a reworded line of the Gemma changelog keeps its row', async () => {
+  const env = database();
+  for (const [i, size] of ['E4B parameter size', 'E4B and 26B parameter sizes'].entries()) {
+    serve({ [SOURCES.find((s) => s.id === 'google-gemma').url]: `## December 16, 2026\n\n- Release of [CellGemma](cellgemma.md) in ${size}.\n` });
+    await collectAll(env, NOW + i * 3600, Infinity);
+  }
+  assert.deepEqual(env.rows('SELECT title FROM entries'), [{ title: 'CellGemma in E4B and 26B parameter sizes' }]);
+});
+
 const feed = (items) => `<rss>${items.map(([title, url, tag]) => `<item><title>${title}</title><link>${url}</link><pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate>${tag ? `<category>${tag}</category>` : ''}</item>`).join('')}</rss>`;
 const OPENAI = 'https://openai.com/news/rss.xml';
 

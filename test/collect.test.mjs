@@ -410,4 +410,6 @@ test('a reworded changelog line keeps its stored id', () => {
   assert.deepEqual(ids([e('n', 'A different announcement'), e('b', 'New billing page')]), ['n', 'b']);
   assert.deepEqual(ids([e('n', 'Added video and audio input to the Responses API', NOW - 86400)]), ['n']);
   assert.deepEqual(ids([e('a', 'Added video input to the Responses API'), e('n', 'Added video and audio input to the Responses API')]), ['a', 'n']);
+  // a new line that is much like a reworded one does not take its row
+  assert.deepEqual(ids([e('n', 'Added image input to the Responses API'), e('m', 'Added video input to the Responses API (beta)')]), ['n', 'a']);
 });
