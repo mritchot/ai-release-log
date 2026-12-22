@@ -597,13 +597,17 @@ const RECENT_DAYS = 37;
 const since = (now: number, days: number): number => Date.parse(`${isoDay(now - days * DAY)}T00:00:00Z`) / 1000;
 
 /** Keeps each complete day's visitor total, then deletes visits older than
- *  400 days. Runs daily, so every day is totalled long before its visits go. */
+ *  400 days. Runs daily, so every day is totalled long before its visits go,
+ *  and they go even when the totals fail. */
 export async function prune(db: D1Database, now: number): Promise<void> {
-  await db
-    .prepare(`INSERT OR REPLACE INTO visitor_days (day, visitors) SELECT day, n FROM (${VISITORS}) WHERE day < ?2`)
-    .bind(since(now, RECENT_DAYS), isoDay(now))
-    .run();
-  await db.prepare('DELETE FROM views WHERE ts < ?1').bind(now - KEEP_DAYS * DAY).run();
+  try {
+    await db
+      .prepare(`INSERT OR REPLACE INTO visitor_days (day, visitors) SELECT day, n FROM (${VISITORS}) WHERE day < ?2`)
+      .bind(since(now, RECENT_DAYS), isoDay(now))
+      .run();
+  } finally {
+    await db.prepare('DELETE FROM views WHERE ts < ?1').bind(now - KEEP_DAYS * DAY).run();
+  }
 }
 
 const sum = (list: readonly { visitors: number }[]): number => list.reduce((n, d) => n + d.visitors, 0);

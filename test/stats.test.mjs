@@ -348,3 +348,13 @@ test('all time keeps counting after old visits are deleted', async () => {
   assert.ok(env.rows('SELECT count(*) AS n FROM views')[0].n < 410, 'old visits are gone');
   assert.equal((await statsData(env.DB, NOW)).allTime, 501);
 });
+
+test('old visits are deleted even when the daily totals cannot be kept, and the failure is still thrown', async () => {
+  const env = database();
+  const page = (ts) => record(env.DB, 'salt', { ts, kind: 'page', path: '/', referrer: null, browser: 'Firefox', country: null }, '203.0.113.7', 'UA');
+  await page(NOW - 401 * DAY);
+  await page(NOW - DAY);
+  env.rows('DROP TABLE visitor_days');
+  await assert.rejects(prune(env.DB, NOW), /no such table: visitor_days/);
+  assert.deepEqual(env.rows('SELECT ts FROM views').map((r) => r.ts), [NOW - DAY]);
+});
