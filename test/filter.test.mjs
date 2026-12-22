@@ -245,6 +245,32 @@ test('filter by model and product, with the lab they belong to', () => {
   assert.match(rss({ entries: list, filters: filters('model=gpt-6'), origin: 'https://x.test', checked: NOW }), /<category>Claude Opus<\/category>/);
 });
 
+test('titles match within three days, releases of one model within eight, and a merged entry by its own title and date', () => {
+  const at = (days, source, title, type = 'product') => entry({ lab: 'google', source, type, title, published: NOW - days * 86400 });
+  const titles = (...list) => resolve(list).map((e) => e.title);
+  for (const [days, shown] of [[8, 1], [9, 2]]) assert.equal(titles(at(0, 'google-models', 'Introducing Gemini 9 Live', 'model'), at(days, 'google-api', 'Gemini 9 Live, in preview', 'model')).length, shown, `${days} days`);
+  for (const [days, shown] of [[3, 1], [4, 2]]) assert.equal(titles(at(0, 'google-models', 'Harbor: a new app'), at(days, 'google-models', 'Harbor')).length, shown, `${days} days`);
+  // the post takes the place of the note, and only the post is near the third
+  assert.deepEqual(titles(at(0, 'google-app', 'Harbor'), at(1, 'google-models', 'Pebble'), at(2, 'google-models', 'Introducing Harbor'), at(5, 'google-api', 'Harbor')), ['Pebble', 'Introducing Harbor']);
+});
+
+test('two thousand entries of one lab in two days are merged in under a second', () => {
+  const list = (f) => Array.from({ length: 2000 }, (_, i) => entry({ lab: 'mistral', source: 'mistral-hub-mistralai', type: 'model', published: NOW, ...f(i, i.toString(36)) })).sort((a, b) => b.published - a.published);
+  const hub = ' weights on Hugging Face';
+  const lists = {
+    'titles that differ': (i, w) => ({ source: 'mistral-news', title: `Introducing Foo ${i}.${i % 9} ${`for ${w} `.repeat(40)}` }),
+    'titles in many parts, and upload titles from the same source': (i, w) => ({ source: 'mistral-news', title: i % 2 ? `Foo ${w}${hub}` : `${w}:`.repeat(60) }),
+    'posts that all name one upload, and uploads that all have that name': (i, w) => ({ title: i % 2 ? `Foo 3${'!'.repeat(i % 99)}${hub}` : `Foo 3: ${w}` }),
+    'uploads of one name, and longer names from another day': (i, w) => ({ title: `Foo${i % 2 ? '!'.repeat(i % 99) : ` ${w}`}${hub}`, published: NOW - (i % 2) * 2 * 86400 }),
+  };
+  for (const [name, f] of Object.entries(lists)) {
+    const entries = list(f);
+    const began = performance.now();
+    resolve(entries);
+    assert.ok(performance.now() - began < 1000, name);
+  }
+});
+
 test('a merged announcement is about everything its two sources name', () => {
   const [e] = resolve([
     entry({ type: 'model', title: 'Introducing GPT-9 Sol', models: ['gpt-9'], published: NOW }),

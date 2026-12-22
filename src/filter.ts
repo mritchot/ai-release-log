@@ -329,31 +329,47 @@ const unstaged = (name: string): string => name.replace(/ (?:preview|beta|experi
 
 const SIBLING = /^(?:flash|max|plus|turbo|pro|lite|mini|nano|ultra|omni|realtime|live|tts|asr|coder|code|vl|image|video|audio|embedding|livetranslate|character|highspeed|preview|next|math|ocr|vision|small|large|open|\d+)$/;
 
-/** Whether the text names this model, anywhere, and not a sibling of it. */
-function names(text: string, name: string): boolean {
-  if (!name) return false;
-  const padded = ` ${text} `;
-  for (let at = padded.indexOf(` ${name} `); at >= 0; at = padded.indexOf(` ${name} `, at + 1)) {
-    if (!SIBLING.test(text.slice(at + name.length).trim().split(' ')[0] ?? '')) return true;
+/** Finds which of the names a text gives, anywhere, and not as the start of a
+ *  sibling's name. A name is tried only where its first word stands. Titles
+ *  have about 30 words and two names; it reads 60 words, for names of up to 20,
+ *  and stops at 20 names. */
+function finder(names: ReadonlySet<string>): (text: string) => string[] {
+  // how many words the names have that start with a word
+  const lengths = new Map<string, Set<number>>();
+  for (const name of names) {
+    const words = name.split(' ');
+    const first = words[0];
+    if (first && words.length <= 20) lengths.set(first, (lengths.get(first) ?? new Set<number>()).add(words.length));
   }
-  return false;
+  return (text) => {
+    const words = text.split(' ', 60);
+    const found = new Set<string>();
+    for (let i = 0; i < words.length && found.size < 20; i += 1) {
+      for (const n of lengths.get(words[i] ?? '') ?? []) {
+        const name = words.slice(i, i + n).join(' ');
+        if (names.has(name) && !SIBLING.test(words[i + n] ?? '')) found.add(name);
+      }
+    }
+    return [...found];
+  };
 }
 
-const sizes = once((title): string[] => letters(title).match(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu) ?? []);
+const sizes = once((title): string[] => letters(title).match(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu)?.slice(0, 9) ?? []);
 /** A name in one spelling: "Patram1.5 7B", "Patram 1.5"; "v3.0", "3". */
 const norm = once((title) =>
   plain(letters(title).replace(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu, ' ').replace(/(\d)\.0(?![\d.])/g, '$1').replace(/(\p{L})(?=\d)/gu, '$1 '))
     .replace(/(^| )v (?=\d)/g, '$1')
     .replace(STAMP, ''));
+/** The parts of a title, in that spelling: a model's name ends at a colon or a
+ *  dash. Titles have about three; it reads nine. */
+const parts = once((title) => title.split(/[:：–—]|\s-\s/, 9).map(norm));
 
-/** Whether a title names an uploaded model in another spelling. The name ends
- *  at a colon or a dash, and a size both give must be the same. */
-function sameModel(title: string, upload: string): boolean {
-  const [a, b] = [sizes(title), sizes(upload)];
-  if (a.length > 0 && b.length > 0 && !b.some((s) => a.includes(s))) return false;
-  const name = norm(upload);
-  return / /.test(name) || /^\p{L}{5,}$/u.test(name) ? title.split(/[:：–—]|\s-\s/).some((part) => names(norm(part), name)) : false;
-}
+/** A title without its parentheses. Nothing after the last ")" is looked at: a
+ *  long row of "(" would be searched again from each one. */
+const unbracketed = (title: string): string => {
+  const end = title.lastIndexOf(')') + 1;
+  return title.slice(0, end).replace(/\([^)]*\)/g, ' ') + title.slice(end);
+};
 
 const OPENING = /^\s*(?:introducing|announcing|announced|released|releasing|previewing|meet)\s+/i;
 /** "0813" or "2026-06-22" at the end of a model's name. */
@@ -363,8 +379,7 @@ const STAMP = /(?: \d{4} \d\d \d\d| (?:0\d|1[0-2])[0-3]\d)$/;
  *  opening verb and everything from the first clause on. */
 const subject = once((title) =>
   plain(
-    title
-      .replace(/\([^)]*\)/g, ' ')
+    unbracketed(title)
       .replace(OPENING, '')
       .replace(/\bGemini (?=Nano Banana)/i, '')
       .split(/[:：,–—]|\s(?:is|are|for|with|in|brings|lets|generally|now|available)\s/i)[0] ?? '',
@@ -385,8 +400,7 @@ const PLACE = /\b(?:available|free|now) (?:in|on|for|to) (?!(?:the )?(?:(?:publi
 /** What a launch names once its opening and its availability are gone. */
 const launch = once((title) =>
   plain(
-    title
-      .replace(/\([^)]*\)/g, ' ')
+    unbracketed(title)
       .replace(/^\s*what[’']s new: /i, '')
       .replace(/^\s*(?:(?:introducing|announcing|releasing|previewing|launching|meet)\s+)(?:the |our )?/i, '')
       .split(/[:：—–]/)[0]
@@ -404,17 +418,20 @@ const launched = (title: string, lab: string): string => {
   return rest.length > 3 ? rest : name;
 };
 
-/** Same announcement under two titles: equal, or one is the part of the
- *  other that stands before its colon, or both release the same model. */
-const sameTitle = (a: Entry, b: Entry): boolean => {
-  const [ka, kb] = [key(a.title), key(b.title)];
-  const near = Math.abs(a.published - b.published) <= 3 * DAY;
-  if (near && (ka === kb || head(a.title) === kb || head(b.title) === ka)) return true;
-  const what = launched(a.title, a.lab);
-  if (near && a.source !== b.source && a.stage !== 'retired' && b.stage !== 'retired' && what.length > 3 && what === launched(b.title, b.lab)) return true;
-  if (PLACE.test(a.title) !== PLACE.test(b.title)) return false;
-  return a.type === 'model' && b.type === 'model' && a.stage !== 'retired' && b.stage !== 'retired' && subject(a.title) === subject(b.title) && /\d/.test(subject(a.title));
-};
+/** Same announcement under two titles: equal, or one is the part of the other
+ *  that stands before its colon, or two sources launch the same, or both release
+ *  the same model. Each entry stands under its marks, which hold for a number of
+ *  days. Given the lab's sources, these are the marks its twin would have. */
+function marks(e: Entry, sources?: readonly string[]): [mark: string, days: number][] {
+  const out: [string, number][] = [[`= ${key(e.title)}`, 3], [`: ${sources ? key(e.title) : head(e.title)}`, 3]];
+  if (sources) out.push([`= ${head(e.title)}`, 3]);
+  if (e.stage === 'retired') return out;
+  const what = launched(e.title, e.lab);
+  if (what.length > 3) for (const s of sources?.filter((s) => s !== e.source) ?? [e.source]) out.push([`${s} ${what}`, 3]);
+  const model = subject(e.title);
+  if (e.type === 'model' && /\d/.test(model)) out.push([`${PLACE.test(e.title) ? '@' : '#'} ${model}`, 8]);
+  return out;
+}
 
 /** A post, then a line in release notes, then one in a developer changelog. */
 const NOTES = new Set([...DATED.map((s) => s.id), 'anthropic-changelog', 'anthropic-changelog-feed', 'openai-release-notes', 'google-app', 'google-gemma', 'spacexsi-app', 'minimax-models', 'alibaba-models', 'zai-api']);
@@ -429,8 +446,17 @@ const better = (a: Entry, b: Entry): boolean => {
   return a.summary.length > b.summary.length;
 };
 
+const add = <K, V>(map: Map<K, V[]>, k: K, v: V, most = Infinity): void => {
+  const list = map.get(k);
+  if (!list) map.set(k, [v]);
+  else if (list.length < most) list.push(v);
+};
+/** More posts under one name, or variants of one upload, than a lab ever has. */
+const MANY = 200;
+
 /** Settles what several sources say about one announcement. Input and output
- *  are newest first.
+ *  are newest first. Titles are looked up in maps, not compared pair by pair,
+ *  so that a source with thousands of entries cannot hold up a page.
  *
  *  - A model whose weights are on the lab's Hugging Face page is open, also
  *    when the announcement came before the upload.
@@ -442,64 +468,113 @@ const better = (a: Entry, b: Entry): boolean => {
  *    days, or when both release the same model within eight. */
 export function resolve(entries: readonly Entry[]): Entry[] {
   const byLab = new Map<string, Entry[]>();
-  for (const e of entries) {
-    const list = byLab.get(e.lab);
-    if (list) list.push(e);
-    else byLab.set(e.lab, [e]);
-  }
+  for (const e of entries) add(byLab, e.lab, e);
   const drop = new Set<string>();
   const change = new Map<string, Partial<Entry>>();
   // announcements of a model whose weights are uploaded
   const uploaded = new Set<string>();
   // of the entries merged into one, the one collected first
   const earliest = new Map<string, Entry>();
-  // an upload states the kind of its model; the entry it joins may not
-  const join = (upload: Entry, e: Entry): void => {
+  // an upload states the kind of its model; the entries it joins may not
+  const join = (upload: Entry, into: readonly Entry[]): void => {
     drop.add(upload.id);
-    change.set(e.id, { ...change.get(e.id), kind: change.get(e.id)?.kind ?? kindOf(upload, upload.models) });
+    const kind = kindOf(upload, upload.models);
+    if (kind) for (const e of into) if (!change.get(e.id)?.kind) change.set(e.id, { ...change.get(e.id), kind });
   };
   for (const list of byLab.values()) {
-    const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
-    const models = list.filter((e) => !HUB.test(e.title)).map((e) => ({ e, text: key(e.title), about: subject(e.title) }));
-    for (const u of uploads) {
-      const found = models.filter((m) => {
-        // a post filed as product news is the release when its title is only
-        // the model's name: "Introducing Timestral"
-        if (m.e.type === 'model') return both(m.text).some((t) => names(t, u.full) || names(t, u.name) || names(t, unstaged(u.name))) || sameModel(m.e.title, u.label);
-        return (m.e.type === 'product' || m.e.type === 'research' || m.e.type === 'safety') && m.about === unversioned(u.name, m.about);
-      });
-      // "LFM2.5-2.6B" is the post about that size, when there is one
-      const exact = found.filter((m) => names(m.text, key(u.label)));
-      for (const m of found) {
-        uploaded.add(m.e.id);
-        if (m.e.weights !== 'open' || m.e.type !== 'model') change.set(m.e.id, { ...change.get(m.e.id), type: 'model', weights: 'open' });
-        const after = m.e.published - u.e.published;
-        // a repository can be made long before its model is announced
-        if ((exact.length === 0 || exact.includes(m)) && after >= -2 * DAY && after <= (m.about === u.name || (norm(m.about) === norm(u.name) && (sizes(m.e.title).length === 0 || sizes(u.label).length > 0)) ? 90 : 21) * DAY) join(u.e, m.e);
+    const uploads = list.filter((e) => HUB.test(e.title)).map((e) => ({ e, label: aliased(e.title.replace(HUB, '')) })).map((u) => ({ ...u, sizes: sizes(u.label), spelling: norm(u.label), full: key(familyOf(u.label.replace(/ /g, '-'))) })).map((u) => ({ ...u, name: u.full.replace(STAMP, '') }));
+    const posts = (uploads.length > 0 ? list : []).filter((e) => !HUB.test(e.title)).map((e) => ({ e, sizes: sizes(e.title), text: key(e.title), about: subject(e.title) })).map((p) => ({ ...p, spelling: norm(p.about) }));
+    // the posts by the names of uploads they give: in the title, in either
+    // reading of it, in a part of it, or as all that the post is about
+    const titled = new Map<string, typeof posts>();
+    const named = new Map<string, typeof posts>();
+    const spelled = new Map<string, typeof posts>();
+    const about = new Map<string, typeof posts>();
+    const namesIn = finder(new Set(uploads.flatMap((u) => [u.full, u.name, unstaged(u.name), key(u.label), u.spelling])));
+    for (const p of posts) {
+      for (const name of namesIn(p.text)) add(titled, name, p, MANY);
+      if (p.e.type === 'model') {
+        for (const name of new Set(both(p.text).flatMap(namesIn))) add(named, name, p, MANY);
+        for (const name of new Set(parts(p.e.title).flatMap(namesIn))) add(spelled, name, p, MANY);
+      } else if (p.e.type === 'product' || p.e.type === 'research' || p.e.type === 'safety') {
+        add(about, p.about, p, MANY);
       }
+    }
+    for (const u of uploads) {
+      const found = new Set([u.full, u.name, unstaged(u.name)].flatMap((name) => named.get(name) ?? []));
+      // in another spelling, a size both give must be the same
+      if (/ |^\p{L}{5,}$/u.test(u.spelling)) for (const p of spelled.get(u.spelling) ?? []) if (p.sizes.length === 0 || u.sizes.length === 0 || u.sizes.some((s) => p.sizes.includes(s))) found.add(p);
+      // a post filed as product news is the release when its title is only
+      // the model's name: "Introducing Timestral"
+      for (const name of [u.name, unversioned(u.name, '')]) if (name === unversioned(u.name, name)) for (const p of about.get(name) ?? []) found.add(p);
+      for (const { e } of found) {
+        if (uploaded.has(e.id)) continue;
+        uploaded.add(e.id);
+        if (e.weights !== 'open' || e.type !== 'model') change.set(e.id, { ...change.get(e.id), type: 'model', weights: 'open' });
+      }
+      // "LFM2.5-2.6B" is the post about that size, when there is one
+      const exact = (titled.get(key(u.label)) ?? []).filter((p) => found.has(p));
+      const spelling = norm(u.name);
+      const into = (exact.length > 0 ? exact : [...found]).filter((p) => {
+        const after = p.e.published - u.e.published;
+        // a repository can be made long before its model is announced
+        const days = p.about === u.name || (p.spelling === spelling && (p.sizes.length === 0 || u.sizes.length > 0)) ? 90 : 21;
+        return after >= -2 * DAY && after <= days * DAY;
+      });
+      if (into.length > 0) join(u.e, into.map((p) => p.e));
     }
     // variants a lab put out the same day, "X" with "X Turbo" and "X Base", are
     // one release, which lists them
     const whole = new Map(list.filter((e) => !drop.has(e.id) && e.type === 'model' && (HUB.test(e.title) || !/\s/.test(e.title))).map((e) => [e, key(e.title.replace(HUB, ''))] as const));
+    const known = new Set(whole.values());
+    const longer = new Map<string, Entry[]>();
+    for (const [e, name] of whole) for (let at = name.indexOf(' '); at > 0; at = name.indexOf(' ', at + 1)) if (known.has(name.slice(0, at))) add(longer, name.slice(0, at), e, MANY);
     for (const [e, name] of whole) {
       if (drop.has(e.id)) continue;
-      const variants = [...whole].filter(([v, other]) => v !== e && !drop.has(v.id) && v.source === e.source && Math.abs(v.published - e.published) <= DAY && other.startsWith(`${name} `)).map(([v]) => v);
+      const variants = (longer.get(name) ?? []).filter((v) => v.source === e.source && Math.abs(v.published - e.published) <= DAY && !drop.has(v.id));
       if (variants.length < 2) continue;
-      for (const v of variants) join(v, e);
+      for (const v of variants) join(v, [e]);
       change.set(e.id, { ...change.get(e.id), summary: `${e.summary} Also released: ${variants.map((v) => v.title.replace(HUB, '')).join(', ')}.`.trim() });
     }
     const kept: Entry[] = [];
+    const place = new Map<Entry, number>();
+    // the entries that stand under each mark, by their place in `kept`
+    const under = new Map<string, { e: Entry; n: number }[]>();
+    const put = (e: Entry, n: number): void => {
+      kept[n] = e;
+      place.set(e, n);
+      for (const [mark] of marks(e)) {
+        const there = under.get(mark) ?? [];
+        let i = there.length;
+        while (i > 0 && (there[i - 1]?.n ?? 0) > n) i -= 1;
+        there.splice(i, 0, { e, n });
+        under.set(mark, there);
+      }
+    };
+    const sources = [...new Set(list.map((e) => e.source))];
+    let passed = 0;
+    let from = 0;
     for (const e of list) {
       if (drop.has(e.id)) continue;
-      // newest first, so only the end of the list can be near enough
-      let twin: Entry | undefined;
-      for (let i = kept.length - 1; i >= 0 && !twin; i -= 1) {
-        const k = kept[i];
-        if (!k || k.published - e.published > 8 * DAY) break;
-        if (sameTitle(k, e)) twin = k;
+      // the search goes back to the last entry that is over eight days newer
+      for (let x = list[passed]; x && x.published - e.published > 8 * DAY; x = list[(passed += 1)]) {
+        const n = place.get(x) ?? -1;
+        if (kept[n] === x) from = Math.max(from, n + 1);
       }
+      let n = -1;
+      for (const [mark, days] of marks(e, sources)) {
+        const there = under.get(mark) ?? [];
+        let last = there.at(-1);
+        // one that is replaced or too far off now is so for every later entry
+        while (last && (kept[last.n] !== last.e || last.e.published - e.published > days * DAY)) {
+          there.pop();
+          last = there.at(-1);
+        }
+        n = Math.max(n, last?.n ?? -1);
+      }
+      const twin = n >= from ? kept[n] : undefined;
       if (!twin) {
-        kept.push(e);
+        put(e, kept.length);
         continue;
       }
       const [stay, go] = better(e, twin) ? [e, twin] : [twin, e];
@@ -514,7 +589,7 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       earliest.set(stay.id, first);
       const both = (k: 'models' | 'products'): string[] => [...new Set([...s[k], ...g[k]])];
       change.set(stay.id, { ...change.get(stay.id), feedId: first.id, type, models: both('models'), products: both('products'), stage: s.stage ?? g.stage, weights: uploaded.has(stay.id) ? 'open' : s.weights ?? g.weights, kind: s.kind ?? g.kind });
-      if (stay !== twin) kept[kept.indexOf(twin)] = stay;
+      if (stay !== twin) put(stay, n);
     }
   }
   return entries
