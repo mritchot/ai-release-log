@@ -75,6 +75,13 @@ test('Grok release notes: the year comes from the headings', () => {
   assert.deepEqual([items[0].summary, items[0].url], ['Text', 'https://docs.grok.com/developers/release-notes#a']);
 });
 
+test('Kimi: a post with a quotation mark in its title is read', () => {
+  const s = SOURCES.find((x) => x.id === 'kimi-blog');
+  const post = { id: 'a', title: 'Kimi "K4" \\ out', description: 'Our "best" yet.', href: '/en/blog/k4', date: '2026-12-16' };
+  const items = s.parse(`self.__next_f.push([1,${JSON.stringify(JSON.stringify(post))}])`, s);
+  assert.deepEqual(items.map((i) => [i.title, i.summary]), [['Kimi "K4" \\ out', 'Our "best" yet.']]);
+});
+
 test('redirects: followed on the same host, refused off it, off https, past five, or with a body to another host', async () => {
   const real = globalThis.fetch;
   const calls = [];

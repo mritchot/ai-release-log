@@ -322,7 +322,7 @@ const kimiList = (dateKey: string) => (body: string): RawItem[] =>
   parsePattern(
     flight(body),
     'https://www.kimi.com/',
-    new RegExp(`\\{"id":"[^"]+","title":"(?<title>[^"]+)","description":"(?<summary>(?:[^"\\\\]|\\\\.)*)"(?:(?!"href":")[^{}])*?"href":"(?<url>[^"]+)"[^{}]*?"${dateKey}":"(?<date>\\d{4}-\\d\\d-\\d\\d)"`, 'g'),
+    new RegExp(`\\{"id":"[^"]+","title":"(?<title>(?:[^"\\\\]|\\\\.)*)","description":"(?<summary>(?:[^"\\\\]|\\\\.)*)"(?:(?!"href":")[^{}])*?"href":"(?<url>[^"]+)"[^{}]*?"${dateKey}":"(?<date>\\d{4}-\\d\\d-\\d\\d)"`, 'g'),
     { json: true },
   );
 
