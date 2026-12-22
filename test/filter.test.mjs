@@ -249,6 +249,17 @@ test('a merged announcement is about everything its two sources name', () => {
   assert.deepEqual([e.models, e.products], [['gpt-9'], ['codex']]);
 });
 
+test('a later merge keeps what an upload or an earlier merge settled', () => {
+  const at = (minutes, source, title, over = {}) => entry({ lab: 'meta', source, title, published: NOW - minutes * 60, ...over });
+  const upload = at(600, 'meta-hub-meta-models', 'Muse Pebble weights on Hugging Face', { type: 'model', weights: 'open' });
+  const labels = (...list) => resolve(list).map((e) => [e.type, e.weights, e.stage, e.products]);
+  const post = at(3, 'meta-research', 'Introducing Muse Pebble', { type: 'research', summary: 'The longest text, so this is the post that stays.' });
+  assert.deepEqual(labels(at(1, 'meta-newsroom', 'Introducing Muse Pebble'), post, upload), [['model', 'open', null, []]]);
+  // two notes that say closed are merged before the post, which the upload names, joins them
+  const note = (minutes, source, over) => at(minutes, source, 'Introducing Muse Pebble (Preview)', { type: 'model', weights: 'closed', ...over });
+  assert.deepEqual(labels(note(1, 'meta-newsroom', { stage: 'preview' }), note(2, 'meta-engineering', { products: ['muse-app'] }), post, upload), [['model', 'open', 'preview', ['muse-app']]]);
+});
+
 test('the kind of a new model: its family, its task, the words, then the lab', () => {
   const kind = (title, summary = '', lab = 'openai', type = 'model') => {
     const e = entry({ lab, title, summary, type });

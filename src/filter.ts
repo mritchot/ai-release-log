@@ -435,6 +435,8 @@ export function resolve(entries: readonly Entry[]): Entry[] {
   }
   const drop = new Set<string>();
   const change = new Map<string, Partial<Entry>>();
+  // announcements of a model whose weights are uploaded
+  const uploaded = new Set<string>();
   // of the entries merged into one, the one collected first
   const earliest = new Map<string, Entry>();
   for (const list of byLab.values()) {
@@ -450,6 +452,7 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       // "LFM2.5-2.6B" is the post about that size, when there is one
       const exact = found.filter((m) => names(m.text, key(u.label)));
       for (const m of found) {
+        uploaded.add(m.e.id);
         if (m.e.weights !== 'open' || m.e.type !== 'model') change.set(m.e.id, { type: 'model', weights: 'open' });
         const after = m.e.published - u.e.published;
         // a repository can be made long before its model is announced
@@ -482,13 +485,16 @@ export function resolve(entries: readonly Entry[]): Entry[] {
       }
       const [stay, go] = better(e, twin) ? [e, twin] : [twin, e];
       drop.add(go.id);
+      if (uploaded.has(go.id)) uploaded.add(stay.id);
+      // both as an upload or an earlier merge left them
+      const [s, g] = [{ ...stay, ...change.get(stay.id) }, { ...go, ...change.get(go.id) }];
       // a model release outranks the type a second source gives it
-      const type = stay.type === 'model' || go.type === 'model' ? 'model' : stay.type;
+      const type = s.type === 'model' || g.type === 'model' ? 'model' : s.type;
       // subscribers already have whichever came first, so its id goes on
       const first = [stay, go].map((x) => earliest.get(x.id) ?? x).sort((a, b) => a.seen - b.seen || (a.id < b.id ? -1 : 1))[0] ?? stay;
       earliest.set(stay.id, first);
-      const both = (k: 'models' | 'products'): string[] => [...new Set([...stay[k], ...(change.get(stay.id)?.[k] ?? []), ...go[k]])];
-      change.set(stay.id, { ...change.get(stay.id), feedId: first.id, type, models: both('models'), products: both('products'), stage: stay.stage ?? go.stage, weights: change.get(go.id)?.weights ?? change.get(stay.id)?.weights ?? stay.weights ?? go.weights });
+      const both = (k: 'models' | 'products'): string[] => [...new Set([...s[k], ...g[k]])];
+      change.set(stay.id, { ...change.get(stay.id), feedId: first.id, type, models: both('models'), products: both('products'), stage: s.stage ?? g.stage, weights: uploaded.has(stay.id) ? 'open' : s.weights ?? g.weights });
       if (stay !== twin) kept[kept.indexOf(twin)] = stay;
     }
   }
