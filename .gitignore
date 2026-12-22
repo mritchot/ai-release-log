@@ -15,6 +15,9 @@ TODOARCHIVE.md
 handoff_*.md
 .claude/
 
+# database dumps
+backups/
+
 .DS_Store
 
 # screenshots
