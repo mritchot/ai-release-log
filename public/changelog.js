@@ -82,8 +82,10 @@
   /* the address the list now shows, and whether the last step was typing */
   var shown = location.pathname + location.search;
   var typing = false;
-  /* whether Back or Forward started the request under way */
+  /* whether Back or Forward started the request under way, and whether that
+     request has a history entry to add */
   var moving = false;
+  var adding = false;
 
   /* the form as the shortest query string */
   function address() {
@@ -178,6 +180,7 @@
     if (pending) pending.abort();
     var request = (pending = new AbortController());
     moving = !step;
+    adding = step === 'push';
     document.getElementById('results').setAttribute('aria-busy', 'true');
     return fetch(url, { signal: request.signal })
       .then(function (r) {
@@ -188,7 +191,7 @@
         var doc = new DOMParser().parseFromString(html, 'text/html');
         if (!swap(doc, openPanels())) throw new Error('unexpected page');
         shown = url.split('#')[0];
-        moving = false;
+        moving = adding = false;
         if (step) history[step + 'State'](null, '', url);
         if (step === 'push') document.dispatchEvent(new Event('filtered'));
         return true;
@@ -224,16 +227,20 @@
     if (e.target.name !== 'q') return;
     clearTimeout(timer);
     timer = setTimeout(function () {
-      /* one history entry for a search, not one for each pause in typing */
-      go(address(), typing ? 'replace' : 'push').then(function (ok) { if (ok) toTop(); });
-      typing = true;
+      /* one history entry for a search, not one for each pause in typing. It
+         is there once an answer has landed, and words deleted before that
+         need none */
+      var url = address();
+      var gone = typing && adding && url === shown;
+      go(url, gone || (typing && !adding) ? 'replace' : 'push').then(function (ok) { if (ok) toTop(); });
+      typing = !gone;
     }, 250);
   });
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     clearTimeout(timer);
-    if (address() !== shown) go(address(), typing ? 'replace' : 'push');
+    if (address() !== shown) go(address(), typing && !adding ? 'replace' : 'push');
     typing = false;
   });
 
