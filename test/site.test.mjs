@@ -211,6 +211,42 @@ test('a beacon and a feed request are read to 512 characters of their user agent
   assert.deepEqual(db.rows('SELECT kind, count(*) AS n FROM views GROUP BY kind ORDER BY kind').map((r) => [r.kind, r.n]), [['feed', 1], ['page', 1]]);
 });
 
+test('a beacon that is forged, or from a crawler or a hosting network, answers 204 and is not counted', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
+  const db = database();
+  const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
+  const chrome = (version) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`;
+  const firefox = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0';
+  /** Visits stored after a beacon with these headers; null leaves one out. */
+  const after = async (headers, asOrganization = 'Singtel Fibre Broadband') => {
+    const request = beacon('p=%2F&r=');
+    for (const [name, value] of Object.entries(headers)) {
+      if (value === null) request.headers.delete(name);
+      else request.headers.set(name, value);
+    }
+    Object.defineProperty(request, 'cf', { value: { asOrganization } });
+    assert.equal((await call(request, env)).status, 204);
+    return db.rows('SELECT count(*) AS n FROM views')[0].n;
+  };
+  for (const [name, headers, network] of [
+    ['a post from another site', { 'sec-fetch-site': 'cross-site' }],
+    ['a post from another host of this site', { 'sec-fetch-site': 'same-site' }],
+    ['the origin of another site', { origin: 'https://elsewhere.test' }],
+    ['the same, from a browser that does not send where a post comes from', { origin: 'https://elsewhere.test', 'sec-fetch-site': null }],
+    ['Chrome without the header it always sends', { 'user-agent': chrome(157), 'sec-fetch-site': null }],
+    ['Firefox without it', { 'user-agent': firefox, 'sec-fetch-site': null }],
+    ['a crawler', { 'user-agent': 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)' }],
+    ['no user agent', { 'user-agent': null }],
+    ['headless Chrome, by its hints', { 'user-agent': chrome(157), 'sec-ch-ua': '"HeadlessChrome";v="157", "Chromium";v="157"' }],
+    ['a pinned old Chrome', { 'user-agent': chrome(120) }],
+    ['a hosting network', {}, 'Amazon.com, Inc.'],
+  ]) assert.equal(await after(headers, network), 0, name);
+  // the same browsers count when nothing is wrong
+  for (const [i, headers] of [{ origin: SITE_URL }, { 'user-agent': chrome(157), 'sec-ch-ua': '"Google Chrome";v="157", "Chromium";v="157"' }, { 'user-agent': firefox }].entries()) assert.equal(await after(headers), i + 1);
+  // and so does an older Safari, which does not send where a post comes from
+  assert.equal(await after({ 'user-agent': BROWSER.replace('18.0', '16.3'), 'sec-fetch-site': null }), 4);
+});
+
 test('a beacon body over 4,096 bytes answers 413 and is not counted, by its length or as it streams', async () => {
   const db = database();
   const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
