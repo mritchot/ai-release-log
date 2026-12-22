@@ -98,6 +98,58 @@ test('an archive republished under new addresses is refused', async () => {
   assert.equal(env.rows('SELECT count(*) AS n FROM entries')[0].n, 23);
 });
 
+/** `n` announcements that the OpenAI news feed keeps. */
+const launches = (n, name) => Array.from({ length: n }, (_, i) => [`Introducing ${name} ${i}`, `https://openai.com/index/${name}-${i}`, 'Product']);
+
+test('a source adds 60 announcements in any 24 hours, however many reads it takes', async () => {
+  const env = database();
+  const read = async (minutes, list) => {
+    serve({ [OPENAI]: feed(list) });
+    await collectAll(env, NOW + minutes * 60, Infinity);
+    return [env.rows('SELECT count(*) AS n FROM entries')[0].n, env.rows("SELECT error FROM source_state WHERE source = 'openai-news'")[0].error];
+  };
+  // the first read does not count
+  assert.deepEqual(await read(0, launches(100, 'alpha')), [100, null]);
+  assert.deepEqual(await read(15, launches(35, 'beta')), [135, null]);
+  assert.deepEqual(await read(30, launches(25, 'gamma')), [160, null]);
+  assert.deepEqual(await read(45, launches(1, 'delta')), [160, '61 new entries in 24 hours']);
+  assert.deepEqual(await read(60, launches(25, 'gamma')), [160, null]);
+  assert.deepEqual(await read(15 + 24 * 60, launches(35, 'delta')), [195, null]);
+  // ten days without a good read let 50 more through, and the next read goes on
+  serve({});
+  await collectAll(env, NOW + 2 * 86400, Infinity);
+  assert.deepEqual(await read(11 * 24 * 60 + 15, launches(85, 'epsilon')), [280, null]);
+  assert.deepEqual(await read(11 * 24 * 60 + 30, launches(10, 'zeta')), [290, null]);
+  // two days let 10 more through, and all of them count
+  assert.deepEqual(await read(13 * 24 * 60 + 120, launches(50, 'eta')), [340, null]);
+  assert.deepEqual(await read(13 * 24 * 60 + 180, launches(11, 'theta')), [340, '61 new entries in 24 hours']);
+});
+
+test('two sources of one lab cannot pass announcements on to get round the limit', async () => {
+  const env = database();
+  const NOTES = 'https://openai.com/products/release-notes/rss.xml';
+  serve({ [OPENAI]: feed(launches(1, 'alpha')), [NOTES]: feed(launches(1, 'alpha')) });
+  await collectAll(env, NOW, Infinity);
+  for (let i = 1; i <= 10; i += 1) {
+    serve({ [NOTES]: feed(launches(30, `beta${i}`)) });
+    await collectAll(env, NOW + i * 1800, Infinity);
+    serve({ [OPENAI]: feed(launches(30, `beta${i}`)) });
+    await collectAll(env, NOW + i * 1800 + 900, Infinity);
+  }
+  assert.ok(env.rows('SELECT count(*) AS n FROM entries')[0].n <= 1 + 2 * 60);
+});
+
+test('a first read keeps the newest 500 announcements, and the rest do not come later', async () => {
+  const env = database();
+  const list = launches(600, 'alpha');
+  serve({ [OPENAI]: feed(list) });
+  await collectAll(env, NOW, Infinity);
+  assert.equal(env.rows('SELECT count(*) AS n FROM entries')[0].n, 500);
+  serve({ [OPENAI]: feed([...launches(1, 'beta'), ...list]) });
+  await collectAll(env, NOW + 900, Infinity);
+  assert.deepEqual(env.rows("SELECT ok, (SELECT count(*) FROM entries) AS n FROM source_state WHERE source = 'openai-news'"), [{ ok: 1, n: 501 }]);
+});
+
 test('a page gives its newest 2,000 items', async () => {
   const env = database();
   const stories = Array.from({ length: 2000 }, (_, i) => [`Story ${i}`, `https://openai.com/index/story-${i}`, 'Customer stories']);

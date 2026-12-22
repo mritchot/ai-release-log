@@ -19,6 +19,11 @@ const RETRY_MS = 5000;
 /** New announcements accepted from a source at once, plus five for each day
  *  since it was last read. More than that is an archive with new addresses. */
 const MAX_NEW = 40;
+/** The same for any 24 hours, however many reads they hold. */
+const MAX_DAY = 60;
+/** Announcements kept from one read, the newest first, so that a source's
+ *  first read has a limit too. */
+const MAX_KEPT = 500;
 /** Sources read at the same time; a Worker allows six open connections. */
 const PARALLEL = 5;
 
@@ -254,7 +259,7 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   const parsed = newest(source.parse(body, source), MAX_ITEMS);
   // a page that parses to nothing has changed its markup: report it
   if (parsed.length === 0) throw new Error('no announcements found in the response');
-  const items = accept(parsed, source, now);
+  const items = newest(accept(parsed, source, now), MAX_KEPT);
   const lastOk = prev?.lastOk ?? null;
   const inTime = (i: RawItem): boolean => i.published <= now + 86400 && i.published >= now - BACKFILL_DAYS * 86400;
   // a list whose recent announcements all fail the shared checks has changed;
@@ -266,15 +271,31 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
     entries = source.dateFirstSeen ? newUploads(entries, items, results, lastOk) : reworded(entries, results);
   }
 
-  if (lastOk !== null) {
-    const row = await env.DB.prepare('SELECT count(*) AS n FROM json_each(?1) WHERE value NOT IN (SELECT id FROM entries)').bind(JSON.stringify(entries.map((e) => e.id))).first<{ n: number }>();
-    const fresh = row?.n ?? 0;
-    if (fresh > MAX_NEW + (5 * (now - lastOk)) / 86400) throw new Error(`${fresh} new entries at once`);
-  }
-
   // an address that two sources share belongs to the one listed first
   const order = SOURCES.filter((s) => s.lab === source.lab).map((s) => s.id);
   const below = JSON.stringify(order.slice(order.indexOf(source.id)));
+
+  // a first read takes the whole list
+  const more = lastOk === null ? MAX_KEPT : (5 * (now - lastOk)) / 86400;
+  // a read that may pass the daily limit by itself starts the count again, or
+  // the next new entries would wait a day
+  const countFrom = MAX_NEW + more > MAX_DAY ? now : (prev?.countFrom ?? null);
+  const from = Math.max(now - 86400, prev?.countFrom ?? 0);
+  // an entry taken from a source below counts here, or two sources of one lab
+  // could pass their entries on and never reach the limit
+  const row = await env.DB.prepare(
+    `SELECT (SELECT count(*) FROM json_each(?1) WHERE value NOT IN (SELECT id FROM entries)) AS fresh,
+       (SELECT count(*) FROM entries WHERE id IN (SELECT value FROM json_each(?1)) AND first_seen > ?2 AND source <> ?3 AND source IN (SELECT value FROM json_each(?4))) AS taken`,
+  )
+    .bind(JSON.stringify(entries.map((e) => e.id)), from, source.id, below)
+    .first<{ fresh: number; taken: number }>();
+  const { fresh, taken } = row ?? { fresh: 0, taken: 0 };
+  if (lastOk !== null && fresh > MAX_NEW + more) throw new Error(`${fresh} new entries at once`);
+  if (fresh + taken > 0) {
+    const had = await env.DB.prepare('SELECT count(*) AS n FROM entries WHERE source = ?1 AND first_seen > ?2').bind(source.id, from).first<{ n: number }>();
+    const day = fresh + taken + (had?.n ?? 0);
+    if (day > MAX_DAY + more) throw new Error(`${day} new entries in 24 hours`);
+  }
 
   // a later edit to a title or summary updates the row; the date stays, so an
   // announcement never jumps back to the top
@@ -293,11 +314,11 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   );
   for (let i = 0; i < rows.length; i += 50) await env.DB.batch(rows.slice(i, i + 50));
   await env.DB.prepare(
-    `INSERT INTO source_state (source, checked, ok, last_ok, error, items, etag, last_modified) VALUES (?1, ?2, 1, ?2, NULL, ?3, ?4, ?5)
-     ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 1, last_ok = ?2, error = NULL, items = ?3, etag = ?4, last_modified = ?5`,
+    `INSERT INTO source_state (source, checked, ok, last_ok, error, items, count_from, etag, last_modified) VALUES (?1, ?2, 1, ?2, NULL, ?3, ?4, ?5, ?6)
+     ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 1, last_ok = ?2, error = NULL, items = ?3, count_from = ?4, etag = ?5, last_modified = ?6`,
   )
     // an item dated ahead is read again tomorrow, so no 304 until then
-    .bind(source.id, now, items.length, ...(parsed.some((i) => i.published > now + 86400) ? [null, null] : [res.headers.get('etag'), res.headers.get('last-modified')]))
+    .bind(source.id, now, items.length, countFrom, ...(parsed.some((i) => i.published > now + 86400) ? [null, null] : [res.headers.get('etag'), res.headers.get('last-modified')]))
     .run();
   return entries.length;
 }
@@ -349,6 +370,7 @@ export async function loadStates(db: D1Database): Promise<Map<string, SourceStat
         items: Number(r.items),
         etag: r.etag === null ? null : String(r.etag),
         lastModified: r.last_modified === null ? null : String(r.last_modified),
+        countFrom: r.count_from === null ? null : Number(r.count_from),
       },
     ]),
   );
