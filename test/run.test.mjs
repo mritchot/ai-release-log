@@ -89,7 +89,7 @@ test('two changelog lines of one day that start alike are both kept, and a row u
 });
 
 /** A feed whose entries have a day or a month as the title. */
-const dated = (entries) => `<rss>${entries.map(([label, day, title]) => `<item><title>${label}</title><link>https://docs.poolside.ai/release-notes/models#a</link><pubDate>${day} Dec 2026 10:00:00 GMT</pubDate><description><![CDATA[<h2>${title}</h2><p>Text.</p>]]></description></item>`).join('')}</rss>`;
+const dated = (entries) => `<rss>${entries.map(([label, day, title]) => `<item><title>${label}</title><link>/a</link><pubDate>${day} Dec 2026 10:00:00 GMT</pubDate><description><![CDATA[<h2>${title}</h2><p>Text.</p>]]></description></item>`).join('')}</rss>`;
 
 test('a reworded title keeps its row in a changelog dated by when an entry was first seen', async () => {
   const env = database();
@@ -143,6 +143,32 @@ test('a page that fails once is read again for its summary and date', async () =
   serve({ ...list, [post]: '<meta property="og:description" content="Our model."><script>{"datePublished":"2026-12-12T09:00:00Z"}</script>' });
   await collectAll(env, NOW + 900, Infinity);
   assert.deepEqual(env.rows('SELECT summary, published FROM entries'), [{ summary: 'Our model.', published: Date.UTC(2026, 11, 12, 9) / 1000 }]);
+});
+
+/** Answers like a server that sends an ETag, and 304 to a request that names it. */
+function tagged(pages) {
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    if (pages[url] === undefined) return new Response('', { status: 404 });
+    const etag = `"${pages[url].length}"`;
+    const same = init.headers['if-none-match'] === etag;
+    asked.push([url, same ? 304 : 200]);
+    return new Response(same ? null : pages[url], { status: same ? 304 : 200, headers: { etag } });
+  };
+  return asked;
+}
+
+test('a list that changes behind an unchanged index is read again', async () => {
+  const env = database();
+  const index = 'https://docs.cartesia.ai/llms.txt';
+  const list = 'https://docs.cartesia.ai/changelog/2026/rss.xml';
+  const page = (titles) => dated(titles.map((t) => ['December 2026', 16, t]));
+  tagged({ [index]: 'https://docs.cartesia.ai/changelog/2026', [list]: page(['Sonic-3 is generally available']) });
+  await collectAll(env, NOW, Infinity);
+  const asked = tagged({ [index]: 'https://docs.cartesia.ai/changelog/2026', [list]: page(['Sonic-4 is generally available', 'Sonic-3 is generally available']) });
+  await collectAll(env, NOW + 3600, Infinity);
+  assert.deepEqual(asked, [[index, 200], [list, 200]]);
+  assert.deepEqual(env.rows('SELECT title FROM entries ORDER BY title').map((r) => r.title), ['Sonic-3 is generally available', 'Sonic-4 is generally available']);
 });
 
 test('three runs read every source once, and a shared address once', async () => {

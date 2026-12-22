@@ -343,12 +343,14 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
     insert.bind(e.id, e.lab, e.source, e.url, e.title, e.summary, e.published, e.hasTime ? 1 : 0, e.type, e.stage, e.weights, now, source.describe ? 0 : 1, below, JSON.stringify(e.tags)),
   );
   for (let i = 0; i < rows.length; i += 50) await env.DB.batch(rows.slice(i, i + 50));
+  // no 304 for an index, which says nothing of the list it points to, and none
+  // while an item is dated ahead, which is read again tomorrow
+  const whole = source.follow !== undefined || parsed.some((i) => i.published > now + 86400);
   await env.DB.prepare(
     `INSERT INTO source_state (source, checked, ok, last_ok, error, items, count_from, etag, last_modified) VALUES (?1, ?2, 1, ?2, NULL, ?3, ?4, ?5, ?6)
      ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 1, last_ok = ?2, error = NULL, items = ?3, count_from = ?4, etag = ?5, last_modified = ?6`,
   )
-    // an item dated ahead is read again tomorrow, so no 304 until then
-    .bind(source.id, now, items.length, countFrom, ...(parsed.some((i) => i.published > now + 86400) ? [null, null] : [res.headers.get('etag'), res.headers.get('last-modified')]))
+    .bind(source.id, now, items.length, countFrom, whole ? null : res.headers.get('etag'), whole ? null : res.headers.get('last-modified'))
     .run();
   return entries.length;
 }
