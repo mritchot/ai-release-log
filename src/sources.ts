@@ -113,18 +113,35 @@ export function deepseekUpdates(body: string): RawItem[] {
   return present(out);
 }
 
+/** The first tab of QwenCloud's release table, which covers every region: one
+ *  row a day, and in it a line of model names and a text for each release. */
+function releaseTable(body: string, source: Pick<Source, 'url'>): RawItem[] {
+  const page = source.url.replace(/\.md$/, '');
+  const table = (body.split('<Tab title="')[1] ?? '').split('</tbody>')[0] ?? '';
+  const out: (RawItem | null)[] = [];
+  for (const row of table.split(/<tr\b[^<>]*>/).slice(1)) {
+    const day = /\bid="([a-z0-9-]{1,40})">(\d{4}-\d\d-\d\d)</.exec(row);
+    if (!day) continue;
+    for (const release of row.split(/<div className="[^"]*\bfont-semibold">/).slice(1)) {
+      const end = release.indexOf('</div>');
+      const title = plainMarkdown(release.slice(0, Math.max(end, 0)).replace(/<br ?\/>/g, ', '));
+      out.push(item({ url: `${page}#${day[1]}`, key: slug(`${day[1]} ${title}`), title, date: day[2] ?? '', summary: plainMarkdown(release.slice(end).split(/<\/td>|<div(?: className="mt-4")?>/)[0] ?? '') }, page));
+    }
+  }
+  return present(out);
+}
+
 /** Each model the first time the list names it. Later items repeat it for
- *  another region or another snapshot. */
+ *  another snapshot. */
 export function firstListing(body: string, source: Pick<Source, 'url'>): RawItem[] {
   const seen = new Set<string>();
-  return mintlifyUpdates(body, source)
+  return releaseTable(body, source)
     .sort((a, b) => a.published - b.published)
     .filter((i) => {
       const names = i.title.split(',').map((n) => n.trim().toLowerCase().replace(/-\d{4}-\d\d-\d\d$/, ''));
       const fresh = names.some((n) => !seen.has(n));
       names.forEach((n) => seen.add(n));
-      // each line of the first sentence is read once, from its first "now available"
-      return fresh && !/^(?:[^.\n\r\u2028\u2029]*[\n\r\u2028\u2029])*?(?=([^.\n\r\u2028\u2029]*?\bnow available\b))\1.*\bdeployment scope\b/i.test(i.summary);
+      return fresh;
     });
 }
 

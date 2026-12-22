@@ -120,21 +120,22 @@ test('a page states its own date', () => {
 });
 
 test('a hosted model counts once, the first time the list names it', () => {
-  const body = `<Update label="December 8, 2026">
-  ### qwen-audio-3.1-understanding
-
-  Now available in Singapore. An audio-language model.
-
-  ### qwen3.7-flash
-
-  qwen3.7-flash is now available with the US deployment scope in US (Virginia).
-</Update>
-
-<Update label="July 25, 2026">
-  ### qwen3.7-flash, qwen3.7-flash-2026-07-15
-
-  The Flash model series.
-</Update>
-`;
-  assert.deepEqual(firstListing(body, { url: 'https://x.test/models.md' }).map((i) => i.title), ['qwen3.7-flash, qwen3.7-flash-2026-07-15', 'qwen-audio-3.1-understanding']);
+  const row = (id, date, releases, attributes = '') => `<tr${attributes}>\n<td><span id="${id}">${date}</span></td>\n\n<td>\n${releases}\n</td>\n</tr>\n`;
+  const body = `<Tab title="All releases" id="latest"><table><tbody>
+${row('december-8-2026', '2026-12-08', `<div className="font-semibold">\`qwen3.7-flash\`</div>
+<div className="mt-1">qwen3.7-flash is now available with the US deployment scope in US (Virginia).</div>
+<div className="mt-4 font-semibold">[qwen-audio-3.1-understanding](/models/a)</div>
+<div className="mt-1">Now available with the International deployment scope. An audio-language model.</div>
+<div>[Tokyo region launched](/regions)</div>`)}
+${row('july-25-2026', '2026-07-25', `<div className="font-semibold">[qwen3.7-flash](/models/b)<br />[qwen3.7-flash-2026-07-15](/models/b#h-1)</div>
+<div className="mt-1">The Flash model series.</div>`, ' className="align-top"')}
+${row('march-31-2026', '2026-03-31', '<div>[QwenCloud launched](/changelog/platform)</div>')}
+</tbody></table></Tab>
+<Tab title="Singapore" id="Singapore"><table><tbody>
+<tr><td>2026-12-08</td><td>[qwen-audio-3.1-understanding](/models/a)</td><td>International</td></tr>
+</tbody></table></Tab>`;
+  const items = firstListing(body, { url: 'https://x.test/models.md' });
+  assert.deepEqual(items.map((i) => i.title), ['qwen3.7-flash, qwen3.7-flash-2026-07-15', 'qwen-audio-3.1-understanding']);
+  // the key decides the id: a new one would list every stored model again
+  assert.deepEqual([items[1].key, items[1].url, items[1].summary], ['december-8-2026-qwen-audio-3-1-understanding', 'https://x.test/models#december-8-2026', 'Now available with the International deployment scope. An audio-language model.']);
 });
