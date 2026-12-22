@@ -19,6 +19,8 @@ export interface Env {
   HIT_LIMIT?: RateLimit;
   /** Feed reads counted per client a minute. Unset, every read is counted. */
   FEED_LIMIT?: RateLimit;
+  /** Addresses with a query string answered per client a minute. Unset, every one is. */
+  RENDER_LIMIT?: RateLimit;
   /** "1" in local development: mail is printed, not sent. */
   DEV?: string;
 }

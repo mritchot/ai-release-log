@@ -28,9 +28,11 @@
   "send_email": [{ "name": "EMAIL" }],
   // Visits counted per client address (an IPv6 /64) a minute: page beacons,
   // then feed reads. Over the limit the request is answered but not counted.
+  // The last limits requests with a query string: over it the answer is 429.
   "ratelimits": [
     { "name": "HIT_LIMIT", "namespace_id": "7311", "simple": { "limit": 60, "period": 60 } },
-    { "name": "FEED_LIMIT", "namespace_id": "7312", "simple": { "limit": 30, "period": 60 } }
+    { "name": "FEED_LIMIT", "namespace_id": "7312", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RENDER_LIMIT", "namespace_id": "7313", "simple": { "limit": 120, "period": 60 } }
   ],
   "d1_databases": [
     {

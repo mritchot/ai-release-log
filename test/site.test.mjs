@@ -156,6 +156,27 @@ test('over the rate limit a beacon still answers 204 and a feed is still served 
   assert.equal(await over.text(), await under.text());
 });
 
+test('over the render limit an address with a query string answers 429 and is not counted; one without never asks', async (t) => {
+  const db = database();
+  const asked = [];
+  const env = (limit) => ({ DB: db.DB, SITE_URL, VISITOR_SALT: 'salt', RENDER_LIMIT: { limit: async ({ key }) => (asked.push(key), limit()) } });
+  const under = env(() => ({ success: true }));
+  const over = env(() => ({ success: false }));
+  const views = () => db.rows('SELECT count(*) AS n FROM views')[0].n;
+  const refused = await call(feed('/feed.xml?lab=openai'), over);
+  assert.deepEqual([refused.status, refused.headers.get('retry-after'), refused.headers.get('cache-control'), await refused.text()], [429, '60', 'no-store', 'Too many requests']);
+  assert.equal((await call(new Request(`${SITE_URL}/?q=x`, { method: 'HEAD' }), over)).status, 429);
+  assert.deepEqual(asked, ['203.0.113.8', '']);
+  assert.equal(views(), 0);
+  for (const path of ['/', '/feed.xml', '/labs/openai/', '/nope']) assert.notEqual((await call(feed(path), over)).status, 429, path);
+  assert.deepEqual([asked.length, views()], [2, 1]);
+  // under the limit it is answered and counted, and so it is when the limiter fails
+  assert.equal((await call(feed('/feed.xml?lab=openai'), under)).status, 200);
+  t.mock.method(console, 'error', () => {});
+  assert.equal((await call(feed('/atom.xml?lab=openai'), env(() => { throw new Error('no limiter'); }))).status, 200);
+  assert.deepEqual([asked.length, views()], [4, 3]);
+});
+
 test('a beacon and a feed request are read to 512 characters of their user agent', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 1) });
   const db = database();

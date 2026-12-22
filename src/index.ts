@@ -190,6 +190,15 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { ...SECURITY, allow: 'GET, HEAD' } });
     }
+    // each new query string is another page to render, so a client gets a set
+    // number of them a minute; when the limiter fails, everyone is answered
+    if (url.search) {
+      const under = await underLimit(env.RENDER_LIMIT, request.headers.get('cf-connecting-ip') ?? '').catch((err: unknown) => {
+        console.error('render limit', err);
+        return true;
+      });
+      if (!under) return new Response(request.method === 'HEAD' ? null : 'Too many requests', { status: 429, headers: { ...SECURITY, 'cache-control': 'no-store', 'retry-after': '60' } });
+    }
     // the feeds are counted here, because a cached answer skips `Site`
     if (request.method === 'GET' && (url.pathname === '/feed.xml' || url.pathname === '/atom.xml') && !unknownFilter(url.searchParams)) {
       ctx.waitUntil(countFeed(request, env, feedPath(url), Math.floor(Date.now() / 1000)).catch((err: unknown) => console.error('feed count', err)));
