@@ -130,6 +130,12 @@ test('text: hyphens, marks inside a word, comments', () => {
   assert.ok(escXml('a\ud83d').isWellFormed());
 });
 
+test('text: a word that starts with a mark keeps the space before it', () => {
+  assert.equal(plain('An SDK for .NET, <a href="/a">notes</a>, and <code>.docx</code> files .'), 'An SDK for .NET, notes, and .docx files.');
+  assert.equal(plain('<h3>Slack</h3><p>!ask or <a href="/b">?model=x</a>, now up to .008 s !</p>'), 'Slack !ask or ?model=x, now up to .008 s!');
+  assert.equal(plain('<span>GEN-1</span><span>.6</span> on x<a href="/c">.ai</a> : out'), 'GEN-1.6 on x.ai: out');
+});
+
 test('clipping stops at the end of a sentence, not inside a number or a quote', () => {
   const first = 'A sentence that is long enough to stand alone.';
   for (let max = first.length; max < 75; max += 1) assert.equal(clip(`${first} GPT version 3.5 is out now, and more follows.`, max), first, `${max}`);

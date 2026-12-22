@@ -92,11 +92,14 @@ export function plain(html: string): string {
     drop(drop(drop(html.slice(0, MAX_TEXT), /<script\b/i, /<\/script\s*>/i, ' '), /<style\b/i, /<\/style\s*>/i, ' '), /<!--/, /-->/)
       // marks inside a word leave no space behind
       .replace(/<\/?(?:wbr|b|strong|em|i|u|mark|code|sub|sup)(?:\s[^<>]*)?\/?>/gi, '')
+      // nor do links and spans right before a mark
+      .replace(/(?<!>)(?:<\/?(?:a|span)(?:\s[^<>]*)?>)+(?=[.,;:!?)])/gi, '')
       .replace(/<\/?[a-z][^<>]*>/gi, ' '),
   ))
     .replace(/[​‌‍⁠﻿­]/g, '')
     .replace(/\s+/g, ' ')
-    .replace(/ ([.,;:!?)])/g, '$1')
+    // .NET, ./src, !ask, and ?model= are words, so they keep the space
+    .replace(/ ([,;)]|[.:!?](?![\w/-]))/g, '$1')
     .trim();
 }
 
