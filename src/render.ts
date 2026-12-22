@@ -29,7 +29,7 @@ import { ALIASES, LABS, LAB_BY_ID, SOURCES } from './labs.ts';
 import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN, USER_AGENT } from './site.ts';
 import type { Stats, Traffic } from './stats.ts';
 import type { Entry, Lab, SourceState } from './types.ts';
-import { clock, countryName, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
+import { clock, countryName, esc, fmt, isoDay, lang, longDay, shortDay } from './util.ts';
 import { LIST_ROWS, LISTS_COVER, statsView, type List, type ListRow, type View } from './view.ts';
 
 /** Rows shown first, and added by each "Show more". */
@@ -126,11 +126,6 @@ const nameOf: Record<Facet, (v: string) => string> = {
   kind: (v) => labelOf(KINDS, v),
   stage: (v) => labelOf(STAGES, v),
   country: countryName,
-};
-
-const lang = (text: string): string => {
-  const l = langOf(text);
-  return l ? ` lang="${l}"` : '';
 };
 
 /** The address of the changelog with one filter on, in the current scope. */

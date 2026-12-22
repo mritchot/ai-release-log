@@ -202,3 +202,9 @@ export function langOf(text: string): string | null {
   if (/\p{Script=Hangul}/u.test(text)) return 'ko';
   return /\p{Script=Han}/u.test(text) ? 'zh' : null;
 }
+
+/** The HTML attribute that gives the text's language, or nothing. */
+export const lang = (text: string): string => {
+  const l = langOf(text);
+  return l ? ` lang="${l}"` : '';
+};

@@ -2,7 +2,7 @@
  *  failing. Two parts, plain text and HTML, with the same figures. */
 import { failingSources, statsData, trafficData, type Mail, type Stats } from './stats.ts';
 import type { SourceState } from './types.ts';
-import { clock, esc, fmt, isoDay, langOf, longDay, shortDay } from './util.ts';
+import { clock, esc, fmt, isoDay, lang, longDay, shortDay } from './util.ts';
 import { LIST_ROWS, LISTS_COVER, statsView, type List, type View } from './view.ts';
 
 const DAY = 86400;
@@ -123,10 +123,6 @@ function chart(days: View['days']): string {
  *  largest figure. Rows past LIST_ROWS are on the page, which can fold. */
 function list(l: List, page: string): string {
   const top = Math.max(1, ...l.rows.map((r) => r.n));
-  const lang = (s: string): string => {
-    const code = langOf(s);
-    return code ? ` lang="${code}"` : '';
-  };
   const rows = l.rows.slice(0, LIST_ROWS).map((r) => {
     const name = r.url ? `<span${lang(r.name)}>${link(r.url, esc(r.name))}</span> <span class="faint" style="color:${LIGHT.faint}">${esc(r.by ?? '')}</span>` : esc(r.name);
     return `<tr><td class="ink" style="padding:8px 12px 7px 0;word-break:break-word;${type(SANS, 15, LIGHT.ink, ';line-height:1.4')}">${name}</td><td class="ink" align="right" valign="top" style="padding:8px 0 7px;white-space:nowrap;${type(SANS, 15, LIGHT.ink, ';line-height:1.4;font-variant-numeric:tabular-nums')}">${fmt(r.n)}</td></tr>
