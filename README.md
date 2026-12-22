@@ -42,7 +42,8 @@ Each lab and model family also has a page, such as `/labs/anthropic/` or
 
 ## Local development
 
-Node 22.19 or later (`.nvmrc`).
+Node 22.19 or later (`.nvmrc`). To make local feeds link to the local server,
+put `SITE_URL=http://localhost:8790` in a file named `.dev.vars`.
 
     npm install
     npm run dev             # http://localhost:8790, with a local database
