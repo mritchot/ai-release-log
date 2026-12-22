@@ -286,23 +286,32 @@ export function describe(f: Filters): string {
   return parts.join(' · ');
 }
 
-/** Remembers what a function made of each title: these run for every pair of
- *  neighbors in the list. */
-const once = (f: (s: string) => string): ((s: string) => string) => {
-  const held = new Map<string, string>();
-  return (s) => {
-    let v = held.get(s);
+/** Remembers what a function made of each title: `resolve` asks more than once,
+ *  and again each time the list is read. It starts over after 1.5 million
+ *  characters, so that long titles cannot fill the memory. */
+const once = <T>(f: (title: string) => T): ((title: string) => T) => {
+  const held = new Map<string, T>();
+  let size = 0;
+  return (title) => {
+    let v = held.get(title);
     if (v === undefined) {
-      if (held.size > 20_000) held.clear();
-      held.set(s, (v = f(s)));
+      size += title.length;
+      if (size > 1_500_000) {
+        held.clear();
+        size = title.length;
+      }
+      held.set(title, (v = f(title)));
     }
     return v;
   };
 };
 
-const key = (title: string): string => fold(title).replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** A title has 300 characters at most, but one sign can fold to eighteen. */
+const letters = (title: string): string => fold(title).slice(0, 600);
+const plain = (title: string): string => letters(title).replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const key = once(plain);
 /** The part before a colon, when there is one. */
-const head = (title: string): string => key(title.split(/[:：]/)[0] ?? '');
+const head = once((title) => plain(title.split(/[:：]/)[0] ?? ''));
 const DAY = 86400;
 const HUB = / weights on Hugging Face$/;
 
@@ -330,12 +339,12 @@ function names(text: string, name: string): boolean {
   return false;
 }
 
-const sizes = (title: string): string[] => fold(title).match(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu) ?? [];
+const sizes = once((title): string[] => letters(title).match(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu) ?? []);
 /** A name in one spelling: "Patram1.5 7B", "Patram 1.5"; "v3.0", "3". */
-const norm = (title: string): string =>
-  key(fold(title).replace(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu, ' ').replace(/(\d)\.0(?![\d.])/g, '$1').replace(/(\p{L})(?=\d)/gu, '$1 '))
+const norm = once((title) =>
+  plain(letters(title).replace(/(?<![\p{L}\p{N}.])(?:e?\d+(?:\.\d+)?[bmt]|a\d+(?:\.\d+)?b)(?![\p{L}\p{N}])/gu, ' ').replace(/(\d)\.0(?![\d.])/g, '$1').replace(/(\p{L})(?=\d)/gu, '$1 '))
     .replace(/(^| )v (?=\d)/g, '$1')
-    .replace(STAMP, '');
+    .replace(STAMP, ''));
 
 /** Whether a title names an uploaded model in another spelling. The name ends
  *  at a colon or a dash, and a size both give must be the same. */
@@ -352,8 +361,8 @@ const STAMP = /(?: \d{4} \d\d \d\d| (?:0\d|1[0-2])[0-3]\d)$/;
 
 /** What a model release is about: the title without its parentheses, its
  *  opening verb and everything from the first clause on. */
-const subject = (title: string): string =>
-  key(
+const subject = once((title) =>
+  plain(
     title
       .replace(/\([^)]*\)/g, ' ')
       .replace(OPENING, '')
@@ -364,7 +373,7 @@ const subject = (title: string): string =>
     .replace(/ (?:release|ga|(?:model )?family)$/, '')
     .replace(STAMP, '')
     // "GPT-6 Sol and GPT-6 Luna" is "GPT-6 Sol and Luna"
-    .replace(/^([a-z]+(?: \d+)+ )(.*? and )\1/, '$1$2');
+    .replace(/^([a-z]+(?: \d+)+ )(.*? and )\1/, '$1$2'));
 
 /** A model's name without its trailing version, when the other name has none. */
 const unversioned = (name: string, other: string): string => (/\d/.test(other) ? name : name.replace(/(?: \d+)+$/, ''));
@@ -373,12 +382,9 @@ const unversioned = (name: string, other: string): string => (/\d/.test(other) ?
  *  Tinker". It is news of its own. */
 const PLACE = /\b(?:available|free|now) (?:in|on|for|to) (?!(?:the )?(?:(?:public|private|open|limited|research) )?(?:beta|preview|api)\b)/i;
 
-/** What a launch names once its opening, the lab's name and its availability
- *  are gone: "Introducing Claude Ship" and "Claude Ship is now available in
- *  beta", "Introducing Rerank 5: ..." and "Announcing Cohere's Rerank 5 Models". */
-const launched = (title: string, lab: string): string => {
-  if (PLACE.test(title)) return key(title);
-  const name = key(
+/** What a launch names once its opening and its availability are gone. */
+const launch = once((title) =>
+  plain(
     title
       .replace(/\([^)]*\)/g, ' ')
       .replace(/^\s*what[’']s new: /i, '')
@@ -386,7 +392,13 @@ const launched = (title: string, lab: string): string => {
       .split(/[:：—–]/)[0]
       ?.replace(/\s+(?:(?:is|are)\s+)?(?:now\s+)?(?:(?:generally\s+)?available|released|(?:in\s+)?(?:(?:public|private|open|limited|research)\s+)?(?:beta|preview))\b.*$/i, '')
       .replace(/ models?$/i, '') ?? '',
-  );
+  ));
+/** The same without the lab's name: "Introducing Claude Ship" and "Claude Ship
+ *  is now available in beta", "Introducing Rerank 5: ..." and "Announcing
+ *  Cohere's Rerank 5 Models". */
+const launched = (title: string, lab: string): string => {
+  if (PLACE.test(title)) return key(title);
+  const name = launch(title);
   const own = key(LAB_BY_ID.get(lab)?.name ?? '');
   const rest = own && name.startsWith(`${own} `) ? name.slice(own.length + 1).replace(/^s /, '') : name;
   return rest.length > 3 ? rest : name;
