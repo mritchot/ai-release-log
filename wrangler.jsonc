@@ -45,7 +45,6 @@
   // Each new version reads every source in full once, so a changed parser
   // reaches a page that has not changed.
   "version_metadata": { "binding": "VERSION" },
-  // Every 5 minutes a third of the sources, so each is read every 15 minutes.
   // Needs Workers Paid: a run makes more requests than the Free plan allows.
   "limits": { "cpu_ms": 30000 },
   // Workers Logs keep console output and uncaught exceptions. The log entry

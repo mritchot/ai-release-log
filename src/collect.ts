@@ -422,7 +422,7 @@ export async function loadStates(db: D1Database): Promise<Map<string, SourceStat
   );
 }
 
-/** The sources one run reads: a third of them, every five minutes. */
+/** The sources one run reads: a third of them. */
 export const RUN_SIZE = Math.ceil(SOURCES.length / 3);
 
 /** One failing source never stops the others. The sources that have waited
