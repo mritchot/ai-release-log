@@ -105,7 +105,7 @@ function figures(v: View): string {
 
 /** A bar for each day, drawn with table cells: mail shows no SVG. */
 function chart(days: View['days']): string {
-  const top = Math.max(1, ...days.map((d) => d.visitors));
+  const top = Math.max(0, ...days.map((d) => d.visitors));
   const bars = days
     .map((d, i) => {
       const h = d.visitors === 0 ? 0 : Math.max(1, Math.round((d.visitors / top) * CHART));

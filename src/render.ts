@@ -593,7 +593,7 @@ function tally({ title, rows }: List, name: (row: ListRow) => string): string {
 
 /** Visitors per day. */
 function visitorChart(shown: View['days']): string {
-  const top = Math.max(1, ...shown.map((d) => d.visitors));
+  const top = Math.max(0, ...shown.map((d) => d.visitors));
   const day = (iso: string): string => shortDay(Date.parse(`${iso}T00:00:00Z`) / 1000);
   const bars = shown
     .map((d, i) => {

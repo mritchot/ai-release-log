@@ -295,6 +295,14 @@ test('the page and the weekly mail count the rows of a long list the same way', 
   for (const text of [page, mail.html, mail.text]) assert.deepEqual(text.match(/\d+ more/g), ['94 more']);
 });
 
+test('the chart\'s peak is 0 when nobody came', async () => {
+  const db = database();
+  const page = await (await call(new Request('https://stats.aireleaselog.com/'), { DB: db.DB, SITE_URL, DEV: '1' })).text();
+  const mail = await weeklyReport(db.DB, new Map(), Date.now() / 1000, SITE_URL);
+  assert.match(page, /, at most 0"/);
+  for (const html of [page, mail.html]) assert.match(html, /Visitors per day, peak 0</);
+});
+
 test('an announcement counts as opened only when the site lists it', async () => {
   const db = database();
   const env = { DB: db.DB, SITE_URL, VISITOR_SALT: 'salt' };
