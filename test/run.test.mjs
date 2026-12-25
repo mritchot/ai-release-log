@@ -182,6 +182,9 @@ test('Mistral: the docs index gives the release notes, and the text copy of each
     [`${at}/2026-12-16-foo-9.md`]: "# Foo 9\n\nSource: /resources/release-notes/2026-12-16-foo-9\n\n> 2026-12-16 · What's new · Models\n\n*Public Preview · Open Weights*\n\n**Foo 9** (`foo-9`) is out. See the\n[model page](/models/foo-9).\n\n## Key capabilities\n\n- Fast.\n",
     [`${at}/bar.md`]: '# Bar\n\n> 2026-12-15\n\n## What’s new\n\n- A list.\n\nBar is here.',
     [`${at}/2026-11-05-baz.md`]: '<!DOCTYPE html><title>Docs</title><p>All our documentation</p>',
+    [`${at}/2026-12-16-foo-9`]: '<p>',
+    [`${at}/bar`]: '<p>',
+    [`${at}/2026-11-05-baz`]: '<p>',
   });
   await collectAll(env, NOW, Infinity);
   assert.deepEqual(env.rows('SELECT title, url, published, summary, tags FROM entries ORDER BY published DESC'), [
@@ -189,6 +192,34 @@ test('Mistral: the docs index gives the release notes, and the text copy of each
     { title: 'Bar [beta]', url: `${at}/bar`, published: Date.UTC(2026, 11, 15) / 1000, summary: 'Bar is here.', tags: '[]' },
     { title: 'Baz', url: `${at}/2026-11-05-baz`, published: Date.UTC(2026, 10, 5) / 1000, summary: '', tags: '[]' },
   ]);
+});
+
+test('Mistral: a note links to its text copy until its page is up, and a draft waits for its page', async () => {
+  const env = database();
+  const at = 'https://docs.mistral.ai/resources/release-notes';
+  const pages = {
+    'https://docs.mistral.ai/llms.txt': '- [Foo 9](/resources/release-notes/foo-9.md): 2026-12-16\n- [Bar](/resources/release-notes/bar.md): 2026-12-15\n',
+    [`${at}/foo-9.md`]: '# Foo 9\n\nFoo is out.',
+    [`${at}/bar.md`]: '# Bar\n\n*Bar [TBD: name]*\n\nBar is out.',
+  };
+  const rows = () => env.rows('SELECT url, summary FROM entries ORDER BY published DESC');
+  serve(pages);
+  await collectAll(env, NOW, Infinity);
+  await collectAll(env, NOW + 900, Infinity);
+  assert.deepEqual(rows(), [{ url: `${at}/foo-9.md`, summary: 'Foo is out.' }]);
+  serve({ ...pages, [`${at}/foo-9`]: '<p>', [`${at}/bar`]: '<p>' });
+  await collectAll(env, NOW + 1800, Infinity);
+  assert.deepEqual(rows(), [{ url: `${at}/foo-9`, summary: 'Foo is out.' }, { url: `${at}/bar`, summary: 'Bar is out.' }]);
+});
+
+test('an announcement keeps its tags when its source stops giving them', async () => {
+  const env = database();
+  const url = 'https://openai.com/index/gpt-9';
+  for (const [i, tag] of ['Product', '', 'Research'].entries()) {
+    serve({ [OPENAI]: feed([['Introducing GPT-9', url, tag]]) });
+    await collectAll(env, NOW + i * 900, Infinity);
+    assert.equal(env.rows('SELECT tags FROM entries')[0].tags, ['["product"]', '["product"]', '["research"]'][i]);
+  }
 });
 
 /** Answers like a server that sends an ETag and a date, and 304 to a request that has both. */

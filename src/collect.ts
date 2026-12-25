@@ -272,6 +272,52 @@ function sharing(): (source: Source, headers: Record<string, string>) => Promise
   };
 }
 
+/** The text of a page's copy, or '' when there is none. A copy that is gone can
+ *  lead to a web page. */
+async function readCopy(url: string, source: Source): Promise<string> {
+  const res = await get(url, source);
+  const text = res.ok ? await read(res) : '';
+  return /^\s*</.test(text) ? '' : text;
+}
+
+/** A lab's index can list a page before the page is up, when only its text copy
+ *  answers. The entry links to the copy until the page is there. A draft, whose
+ *  copy still has "[TBD", is left out until then. Only new entries and those
+ *  that link to a copy are checked. `waiting` is true while one of them has no
+ *  page, so that the list is read in full again. */
+async function linkCopies(env: Env, source: Source, entries: readonly Entry[]): Promise<{ entries: Entry[]; waiting: boolean }> {
+  const { results } = await env.DB.prepare('SELECT id, url FROM entries WHERE source = ?1').bind(source.id).all<{ id: string; url: string }>();
+  const stored = new Map(results.map((r) => [r.id, r.url]));
+  const out: Entry[] = [];
+  let waiting = false;
+  let left = DESCRIBE_LIMIT;
+  for (const e of entries) {
+    const old = stored.get(e.id);
+    const copy = `${e.url}.md`;
+    if (left === 0 || (old !== undefined && old !== copy)) {
+      out.push(old === copy ? { ...e, url: copy } : e);
+      continue;
+    }
+    left -= 1;
+    let up = false;
+    let ready = old === copy;
+    try {
+      const page = await get(e.url, source);
+      await page.body?.cancel();
+      up = page.ok;
+      if (!up && !ready) {
+        const text = await readCopy(copy, source);
+        ready = text !== '' && !/\[TBD\b/i.test(text);
+      }
+    } catch {
+      // checked again on the next run
+    }
+    if (!up) waiting = true;
+    if (up || ready) out.push(up ? e : { ...e, url: copy });
+  }
+  return { entries: out, waiting };
+}
+
 async function collectSource(env: Env, source: Source, prev: SourceState | undefined, now: number, shared: ReturnType<typeof sharing>): Promise<number> {
   const version = env.VERSION?.id ?? null;
   const conditional: Record<string, string> = {};
@@ -314,6 +360,9 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
     entries = uploads ? newUploads(entries, items, results, lastOk, new Set(parsed.map((i) => idOf(i, source)))) : reworded(entries, results, items, source.dateFirstSeen ? LATE : 0);
   }
 
+  let waiting = false;
+  if (source.describe === 'markdown') ({ entries, waiting } = await linkCopies(env, source, entries));
+
   // an address that two sources share belongs to the one listed first
   const order = SOURCES.filter((s) => s.lab === source.lab).map((s) => s.id);
   const below = JSON.stringify(order.slice(order.indexOf(source.id)));
@@ -341,24 +390,26 @@ async function collectSource(env: Env, source: Source, prev: SourceState | undef
   }
 
   // a later edit to a title, summary, or address updates the row; the date
-  // stays, so an announcement never jumps back to the top
+  // stays, so an announcement never jumps back to the top, and so do tags that
+  // the source no longer gives
   const insert = env.DB.prepare(
     `INSERT INTO entries (id, lab, source, url, title, summary, published, has_time, type, stage, weights, first_seen, enriched, tags)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?15)
      ON CONFLICT (id) DO UPDATE SET
        source = excluded.source, url = excluded.url, title = excluded.title,
        summary = CASE WHEN excluded.summary = '' THEN summary ELSE excluded.summary END,
-       type = excluded.type, stage = excluded.stage, weights = excluded.weights, tags = excluded.tags
+       type = excluded.type, stage = excluded.stage, weights = excluded.weights,
+       tags = CASE WHEN excluded.tags = '[]' AND source = excluded.source THEN tags ELSE excluded.tags END
      WHERE source IN (SELECT value FROM json_each(?14)) AND (source <> excluded.source OR url <> excluded.url OR title <> excluded.title OR type <> excluded.type OR stage IS NOT excluded.stage
-       OR weights IS NOT excluded.weights OR tags <> excluded.tags OR (excluded.summary <> '' AND summary <> excluded.summary))`,
+       OR weights IS NOT excluded.weights OR (excluded.tags <> '[]' AND tags <> excluded.tags) OR (excluded.summary <> '' AND summary <> excluded.summary))`,
   );
   const rows = entries.map((e) =>
     insert.bind(e.id, e.lab, e.source, e.url, e.title, e.summary, e.published, e.hasTime ? 1 : 0, e.type, e.stage, e.weights, now, source.describe ? 0 : 1, below, JSON.stringify(e.tags)),
   );
   for (let i = 0; i < rows.length; i += 50) await env.DB.batch(rows.slice(i, i + 50));
   // no 304 for an index, which says nothing of the list it points to, and none
-  // while an item is dated ahead, which is read again tomorrow
-  const whole = source.follow !== undefined || parsed.some((i) => i.published > now + 86400);
+  // while an item is dated ahead, which is read again tomorrow, or has no page
+  const whole = waiting || source.follow !== undefined || parsed.some((i) => i.published > now + 86400);
   await env.DB.prepare(
     `INSERT INTO source_state (source, checked, ok, last_ok, error, items, count_from, etag, last_modified, version) VALUES (?1, ?2, 1, ?2, NULL, ?3, ?4, ?5, ?6, ?7)
      ON CONFLICT (source) DO UPDATE SET checked = ?2, ok = 1, last_ok = ?2, error = NULL, items = ?3, count_from = ?4, etag = ?5, last_modified = ?6, version = ?7`,
@@ -383,10 +434,11 @@ async function describeNew(env: Env, source: Source, now: number): Promise<void>
   for (const { id, url } of results) {
     let html: string | null = null;
     try {
-      const res = await get(markdown ? `${url}.md` : url, source);
-      const body = res.ok ? await read(res) : null;
-      // a text copy that is gone can lead to the page itself
-      if (!markdown || !/^\s*</.test(body ?? '')) html = body;
+      if (markdown) html = (await readCopy(url.replace(/(?:\.md)?$/, '.md'), source)) || null;
+      else {
+        const res = await get(url, source);
+        if (res.ok) html = await read(res);
+      }
     } catch {
       // tried again on the next run
     }
