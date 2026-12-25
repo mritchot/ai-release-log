@@ -1,5 +1,5 @@
 import type { RawItem, Source } from './types.ts';
-import { clip, decodeEntities, enclosed, parseDate, plain } from './util.ts';
+import { clip, decodeEntities, enclosed, parseDate, plain, plainMarkdown } from './util.ts';
 
 /** Most entries read from one page. The fullest list has about 1,500, and a
  *  broken page of 4 MB can hold a million. Readers of entries that can be a
@@ -70,6 +70,17 @@ export function parseDescription(html: string): string {
     }
   }
   return '';
+}
+
+/** The first paragraph of a page's Markdown copy: not a heading, a quote, a
+ *  list, a "Source:" line, or a line all in italics, which gives the stage. */
+export function parseLead(md: string): string {
+  const lead = md
+    .slice(0, 20_000)
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .find((p) => p !== '' && !/^(?:#|>|[-*+] |\d+\. |\||```|Source: )/.test(p) && !/^\*[^*\n]+\*$/.test(p));
+  return clip(plainMarkdown(lead ?? ''));
 }
 
 /** The publication date a page states about itself. */

@@ -269,12 +269,13 @@ const datedMarkdown =
 const bigmodel = (body: string, source: Source): RawItem[] =>
   datedMarkdown()(body, source).map((i) => ({ ...i, title: i.title.replace(/^(GLM-[\w.-]+) (?=\S*(?:新一代|原生))/, '$1：') }));
 
-/** Mistral's list of release notes: "- 2026-12-03 — [Title](address) (What's
- *  new · Vibe Work)". The address is of a text copy of the page. */
+/** Mistral's release notes in the index of its docs: "- [Title](address.md):
+ *  2026-12-03 · What's new · Vibe Work". The address is of a text copy of the
+ *  page. A line can end at the address, and then its date is in the address. */
 function mistralNotes(body: string, source: Pick<Source, 'url'>): RawItem[] {
   return present(
-    [...body.matchAll(/^- (\d{4}-\d\d-\d\d) — \[([^[\]\n]+)\]\(\/llms(\/resources\/release-notes\/[\w.-]+)\/llms\.txt\)(?: \(([^()\n]*)\))?/gm)].map((m) =>
-      item({ url: m[3] ?? '', title: m[2] ?? '', date: m[1] ?? '', tags: (m[4] ?? '').toLowerCase().split(/ · |, /).filter(Boolean) }, source.url),
+    matches(body, /^ *- \[([^\n]+?)\]\((\/resources\/release-notes\/(\d{4}-\d\d-\d\d)?[\w.-]*)\.md\)(?:: (\d{4}-\d\d-\d\d)(?: · ([^\n]*))?)?$/gm).map((m) =>
+      item({ url: m[2] ?? '', title: m[1] ?? '', date: m[4] ?? m[3] ?? '', tags: (m[5] ?? '').toLowerCase().split(/ · |, /).filter(Boolean) }, source.url),
     ),
   );
 }
@@ -317,8 +318,8 @@ export const DATED: readonly Source[] = [
     keep: has(/^Claude [A-Z][a-z]+ [\d.]+(?: and Claude [A-Z][a-z]+ [\d.]+| is now (?:retired|deprecated))?$|^We[’']ve removed /),
   },
   {
-    id: 'mistral-notes', lab: 'mistral', name: 'Release notes', url: 'https://docs.mistral.ai/llms/resources/release-notes/llms.txt', page: 'https://docs.mistral.ai/resources/release-notes',
-    parse: mistralNotes, type: 'product', describe: true, hosts: ['docs.mistral.ai'], keep: not(/\b(?:SDK|CLI|datasets?|evaluations|tracing|visualizer|secrets|expiration|permissions|filtering|reasoning effort|webhooks|model family|simpler|apps in|granularity|GLM)\b|^MAI-/i),
+    id: 'mistral-notes', lab: 'mistral', name: 'Release notes', url: 'https://docs.mistral.ai/llms.txt', page: 'https://docs.mistral.ai/resources/release-notes',
+    parse: mistralNotes, type: 'product', describe: 'markdown', hosts: ['docs.mistral.ai'], keep: not(/\b(?:SDK|CLI|datasets?|evaluations|tracing|visualizer|secrets|expiration|permissions|filtering|reasoning effort|webhooks|voxtral 3 audio|simpler|apps in|granularity|GLM)\b|^MAI-/i),
   },
   {
     id: 'zai-cn', lab: 'zai', name: 'Release notes (in Chinese)', url: 'https://docs.bigmodel.cn/cn/update/new-releases.md', page: 'https://docs.bigmodel.cn/cn/update/new-releases',

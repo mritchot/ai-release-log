@@ -84,8 +84,9 @@ export interface Source {
   dateFirstSeen?: boolean;
   /** Keeps an item when it returns true. */
   keep?: (item: RawItem) => boolean;
-  /** Read each new page once for its description; the source gives none. */
-  describe?: boolean;
+  /** Read each new page once for its description; the source gives none. With
+   *  'markdown', read the text copy at the same address plus ".md" instead. */
+  describe?: boolean | 'markdown';
   /** Take the date from each page, because the list's dates run ahead of it. */
   pageDate?: boolean;
   /** Hosts an item may link to. Anything else is dropped. */

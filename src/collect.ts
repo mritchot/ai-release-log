@@ -2,7 +2,7 @@ import { classify } from './classify.ts';
 import type { Env } from './env.ts';
 import { SOURCES } from './labs.ts';
 import { USER_AGENT } from './site.ts';
-import { familyOf, isFormat, MAX_ITEMS, MAX_URL, parseDescription, parsePublished } from './parse.ts';
+import { familyOf, isFormat, MAX_ITEMS, MAX_URL, parseDescription, parseLead, parsePublished } from './parse.ts';
 import type { Entry, RawItem, Source, SourceState } from './types.ts';
 import { cut, hash, isoDay } from './util.ts';
 
@@ -379,11 +379,14 @@ async function describeNew(env: Env, source: Source, now: number): Promise<void>
   )
     .bind(source.id, DESCRIBE_LIMIT, 1 - DESCRIBE_TRIES)
     .all<{ id: string; url: string }>();
+  const markdown = source.describe === 'markdown';
   for (const { id, url } of results) {
     let html: string | null = null;
     try {
-      const res = await get(url, source);
-      if (res.ok) html = await read(res);
+      const res = await get(markdown ? `${url}.md` : url, source);
+      const body = res.ok ? await read(res) : null;
+      // a text copy that is gone can lead to the page itself
+      if (!markdown || !/^\s*</.test(body ?? '')) html = body;
     } catch {
       // tried again on the next run
     }
@@ -396,7 +399,7 @@ async function describeNew(env: Env, source: Source, now: number): Promise<void>
     await env.DB.prepare(
       "UPDATE entries SET summary = CASE WHEN summary = '' THEN ?1 ELSE summary END, published = ifnull(?3, published), has_time = ifnull(?4, has_time), enriched = 1 WHERE id = ?2",
     )
-      .bind(parseDescription(html), id, good?.published ?? null, good ? Number(good.hasTime) : null)
+      .bind(markdown ? parseLead(html) : parseDescription(html), id, good?.published ?? null, good ? Number(good.hasTime) : null)
       .run();
   }
 }

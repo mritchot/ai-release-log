@@ -170,6 +170,27 @@ test('a page that fails once is read again for its summary and date', async () =
   assert.deepEqual(env.rows('SELECT summary, published FROM entries'), [{ summary: 'Our model.', published: Date.UTC(2026, 11, 12, 9) / 1000 }]);
 });
 
+test('Mistral: the docs index gives the release notes, and the text copy of each gives its summary', async () => {
+  const env = database();
+  const at = 'https://docs.mistral.ai/resources/release-notes';
+  serve({
+    'https://docs.mistral.ai/llms.txt': `- [Release notes](/resources/release-notes.md): The latest updates.
+  - [Foo 9](/resources/release-notes/2026-12-16-foo-9.md): 2026-12-16 · What's new · Major release, Models
+  - [Bar [beta]](/resources/release-notes/bar.md): 2026-12-15
+  - [Baz](/resources/release-notes/2026-11-05-baz.md)
+`,
+    [`${at}/2026-12-16-foo-9.md`]: "# Foo 9\n\nSource: /resources/release-notes/2026-12-16-foo-9\n\n> 2026-12-16 · What's new · Models\n\n*Public Preview · Open Weights*\n\n**Foo 9** (`foo-9`) is out. See the\n[model page](/models/foo-9).\n\n## Key capabilities\n\n- Fast.\n",
+    [`${at}/bar.md`]: '# Bar\n\n> 2026-12-15\n\n## What’s new\n\n- A list.\n\nBar is here.',
+    [`${at}/2026-11-05-baz.md`]: '<!DOCTYPE html><title>Docs</title><p>All our documentation</p>',
+  });
+  await collectAll(env, NOW, Infinity);
+  assert.deepEqual(env.rows('SELECT title, url, published, summary, tags FROM entries ORDER BY published DESC'), [
+    { title: 'Foo 9', url: `${at}/2026-12-16-foo-9`, published: Date.UTC(2026, 11, 16) / 1000, summary: 'Foo 9 (foo-9) is out. See the model page.', tags: '["what\'s new","major release","models"]' },
+    { title: 'Bar [beta]', url: `${at}/bar`, published: Date.UTC(2026, 11, 15) / 1000, summary: 'Bar is here.', tags: '[]' },
+    { title: 'Baz', url: `${at}/2026-11-05-baz`, published: Date.UTC(2026, 10, 5) / 1000, summary: '', tags: '[]' },
+  ]);
+});
+
 /** Answers like a server that sends an ETag and a date, and 304 to a request that has both. */
 function tagged(pages) {
   const asked = [];
