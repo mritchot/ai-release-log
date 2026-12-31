@@ -29,6 +29,8 @@ interface Card {
   date?: Field;
   summary?: Field;
   tag?: Field;
+  /** Identity within the source, when the address can change. */
+  key?: Field;
 }
 
 const HREF = /\bhref="([^"]+)"/;
@@ -46,9 +48,6 @@ function dayOf(raw: string): string {
   const s = plain(raw);
   const dotted = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
   if (dotted) return `${dotted[3]}-${dotted[2]}-${dotted[1]}`;
-  // "2026" above "12/08", as two elements
-  const stacked = /^(\d{4}) (\d\d) ?\/ ?(\d\d)$/.exec(s);
-  if (stacked) return `${stacked[1]}-${stacked[2]}-${stacked[3]}`;
   return /^\d{4}-\d\d-\d\dT/.test(s) ? s.slice(0, 10) : s;
 }
 
@@ -63,7 +62,7 @@ const cards = (c: Card) => (body: string, source: Pick<Source, 'url'>): RawItem[
       const summary = read(c.summary);
       const tag = plain(read(c.tag)).toLowerCase();
       // an empty address would resolve to the list itself
-      return url ? item({ url, title, date: dayOf(read(c.date ?? TIME)), summary: plain(summary) === plain(title) ? '' : summary, tags: tag ? [tag] : [] }, source.url) : null;
+      return url ? item({ url, title, date: dayOf(read(c.date ?? TIME)), summary: plain(summary) === plain(title) ? '' : summary, tags: tag ? [tag] : [], key: read(c.key) }, source.url) : null;
     }),
   );
 };
@@ -136,8 +135,9 @@ export const PAGES_B: readonly Source[] = [
   // mostly events and contests
   { id: 'openbmb-news', lab: 'openbmb', name: 'Newsroom', url: 'https://openbmb.cn/en/newsroom', parse: cards({ each: /<li><time\b/g, title: /<strong>((?:(?!<strong>)[\s\S])*?)<\/strong>/, summary: /<\/a>：([^<]+)</ }), type: 'company', hosts: ['openbmb.cn'], keep: (i) => /open[- ]sourc|\breleas|\bintroduc|\blaunch|MiniCPM-|VoxCPM/i.test(i.title) && !/program|forum|recap|ambassador|techday/i.test(i.title) },
   {
-    id: 'shanghai-innovation-institute-news', lab: 'shanghai-innovation-institute', name: 'Research progress (in Chinese)', url: 'https://www.sii.edu.cn/kydt/list.htm', type: 'research', hosts: ['sii.edu.cn'],
-    parse: cards({ each: /<li class="news\b/g, title: /<div class="news_title\b[^<>]*>([^<>]+)</, date: /<div class="news_day">(\d{4}<\/div>\s*<div class="news_month">\d\d<span>\/<\/span>\d\d)</, summary: /<div class="news_text\b[^<>]*>([^<>]+)</ }),
+    // an article's address changes with the topic it is listed under; its number stays
+    id: 'shanghai-innovation-institute-news', lab: 'shanghai-innovation-institute', name: 'Research progress (in Chinese)', url: 'https://www.sii.edu.cn/kyjz/list.htm', type: 'research', hosts: ['sii.edu.cn'], describe: true,
+    parse: cards({ each: /<div class="xn-card"/g, title: /<div class="xn-title"><a [^<>]*>([^<>]+)</, date: /<span class="xn-date">([^<>]+)</, key: /\bhref="[^"]*\/c\d+(a\d+)\/page\.htm"/ }),
     keep: (i) => /发布|开源|上线|推出/.test(i.title) && !/榜单|招聘|招生|论坛/.test(i.title),
   },
   {

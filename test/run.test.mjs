@@ -144,6 +144,23 @@ test('a reworded line of the Gemma changelog keeps its row', async () => {
   assert.deepEqual(env.rows('SELECT title FROM entries'), [{ title: 'CellGemma in E4B and 26B parameter sizes' }]);
 });
 
+test('Shanghai Innovation Institute: an article keeps its row when its topic, and so its address, changes', async () => {
+  const env = database();
+  const list = SOURCES.find((s) => s.id === 'shanghai-innovation-institute-news').url;
+  const card = (topic) => `<div class="xn-card" data-img="/a.png"><div class="xn-title"><a href='/2026/1214/c${topic}a1475/page.htm' target='_blank' title='DModel 发布'>DModel 发布</a></div><div class="xn-meta"><span class="xn-date">2026.12.11</span><a class="xn-detail" href="/2026/1214/c${topic}a1475/page.htm" target="_blank">查看详情</a></div></div>`;
+  const read = async (hours, topic) => {
+    serve({ [list]: card(topic) });
+    await collectAll(env, NOW + hours * 3600, Infinity);
+    return env.rows('SELECT id, url, published FROM entries');
+  };
+  const row = (id, topic) => [{ id, url: `https://www.sii.edu.cn/2026/1214/c${topic}a1475/page.htm`, published: Date.UTC(2026, 11, 11) / 1000 }];
+  const [{ id }] = await read(0, 114);
+  assert.deepEqual(await read(1, 110), row(id, 110));
+  // a row stored before the articles had keys
+  env.rows("UPDATE entries SET id = 'sii-old'");
+  assert.deepEqual(await read(2, 114), row('sii-old', 114));
+});
+
 const feed = (items) => `<rss>${items.map(([title, url, tag]) => `<item><title>${title}</title><link>${url}</link><pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate>${tag ? `<category>${tag}</category>` : ''}</item>`).join('')}</rss>`;
 const OPENAI = 'https://openai.com/news/rss.xml';
 
